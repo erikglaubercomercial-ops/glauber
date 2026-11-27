@@ -14,6 +14,10 @@ let pvPop = null;           /* painel aberto no cartão: null | "etq" | "data" |
 let pvMembros = null;       /* pessoas que podem ser membros (pv_membros_listar) */
 let pvAtiv = null;          /* comentários e atividade do cartão aberto: null = carregando, false = indisponível */
 const PV_CORES = ["#4bce97", "#f5cd47", "#fea362", "#f87168", "#9f8fef", "#579dff", "#6cc3e0", "#8590a2"];
+let pvTagLib = [];          /* etiquetas já usadas no quadro (cor + nome), reaproveitáveis em qualquer cartão */
+const pvLS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+let pvTagsTexto = pvLS("pv-tags-texto") === "1";   /* etiquetas como barras finas (padrão) ou com texto */
+let pvColapsadas = new Set((pvLS("pv-colapsadas") || "").split(",").filter(Boolean));
 let pvQuery = "";           /* busca por nome do aluno (mesma ideia da busca do Pipeline de vendas) */
 
 const pvCanView = () => !!session && (["ADM", "Gerente", "Suporte"].includes(session.role) || isSocioSession());
@@ -105,6 +109,8 @@ async function pvReload() {
 function pvRender() {
   if (!pvData) return;
   const { etapas, alunos } = pvData;
+  const vistos = new Set(); pvTagLib = [];
+  alunos.forEach(a => (a.etiquetas || []).forEach(t => { const k = t.cor + "|" + t.nome; if (!vistos.has(k)) { vistos.add(k); pvTagLib.push(t); } }));
   const canEdit = pvCanEdit();
   document.getElementById("pv-count").textContent = `${alunos.length} aluno(s) em pós-venda`;
   const q = pvQuery.toLowerCase();
@@ -116,16 +122,17 @@ function pvRender() {
     document.getElementById("pv-board").innerHTML = etapas.map((e, i) => {
       const cards = visiveis.filter(a => a.etapa_id === e.id).sort((x, y) => String(x.name).localeCompare(String(y.name)));
       return `
-        <div class="column pv-list" style="--stage-color:${pvStageColor(i, etapas.length)}">
+        <div class="column pv-list${pvColapsadas.has(e.id) ? " colapsada" : ""}" style="--stage-color:${pvStageColor(i, etapas.length)}">
           <div class="pv-list-head" title="Responsável: ${escapeHtml(e.responsavel)}">
             <div class="pv-name">${escapeHtml(e.nome)}</div>
             <span class="pv-list-count">${cards.length}</span>
-            ${canEdit ? `<button type="button" class="pv-list-menu" data-pv-act="edit-step" data-id="${e.id}" title="Editar etapa" aria-label="Editar etapa">&#8943;</button>` : ""}
+            <button type="button" class="pv-list-menu" data-pv-act="collapse" data-id="${e.id}" title="${pvColapsadas.has(e.id) ? "Expandir" : "Recolher"} lista" aria-label="Recolher lista">${pvColapsadas.has(e.id) ? "&#8644;" : "&#8676;"}</button>
+            ${canEdit && !pvColapsadas.has(e.id) ? `<button type="button" class="pv-list-menu" data-pv-act="edit-step" data-id="${e.id}" title="Editar etapa" aria-label="Editar etapa">&#8943;</button>` : ""}
           </div>
-          <div class="column-cards" data-pv-etapa="${e.id}">
+          ${pvColapsadas.has(e.id) ? "" : `<div class="column-cards" data-pv-etapa="${e.id}">
             ${cards.map(a => pvCardHtml(a, e)).join("") || (q ? `<div class="empty-hint">Nenhum aluno encontrado</div>` : "")}
-          </div>
-          ${canEdit ? `<button type="button" class="pv-list-add" data-pv-act="add-card" data-id="${e.id}">+ Adicionar um cartão</button>` : ""}
+          </div>`}
+          ${canEdit && !pvColapsadas.has(e.id) ? `<button type="button" class="pv-list-add" data-pv-act="add-card" data-id="${e.id}">+ Adicionar um cartão</button>` : ""}
         </div>`;
     }).join("");
   }
@@ -159,7 +166,7 @@ function pvCardHtml(a, e) {
   return `
     <div class="card pv-card${pvSel === a.enrollment_id ? " sel" : ""}" data-pv-card="${a.enrollment_id}" draggable="${pvCanEdit() ? "true" : "false"}">
       <span class="pv-label"></span>
-      ${(a.etiquetas || []).length ? `<div class="pv-etqs">${a.etiquetas.map(t => `<span class="pv-etq" style="background:${escapeHtml(t.cor)}" title="${escapeHtml(t.nome)}">${escapeHtml(t.nome)}</span>`).join("")}</div>` : ""}
+      ${(a.etiquetas || []).length ? `<div class="pv-etqs">${a.etiquetas.map(pvTagHtml).join("")}</div>` : ""}
       <div class="pv-card-title">${escapeHtml(a.name || "—")}</div>
       ${sub ? `<div class="pv-card-sub">${escapeHtml(sub)}</div>` : ""}
       <div class="pv-badges">
@@ -183,6 +190,9 @@ function pvSyncModal() {
 }
 function pvCloseAll() { pvSel = null; pvEdit = null; pvRender(); }
 
+function pvTagHtml(t) {
+  return `<span class="pv-etq${pvTagsTexto ? "" : " bar"}" data-pv-tagtoggle style="background:${escapeHtml(t.cor)}" title="${escapeHtml(t.nome)}">${pvTagsTexto ? escapeHtml(t.nome || " ") : ""}</span>`;
+}
 function pvIniciais(nome) {
   const p = String(nome || "?").trim().split(/\s+/);
   return ((p[0] || "?")[0] + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
@@ -217,10 +227,12 @@ function pvAtivHtml() {
 
 function pvPopHtml(a) {
   if (pvPop === "etq") {
+    const tem = t => (a.etiquetas || []).some(x => x.cor === t.cor && x.nome === t.nome);
     return `<div class="pv-pop"><strong>Etiquetas</strong>
-      ${(a.etiquetas || []).map((t, i) => `<div class="pv-pop-row"><span class="pv-etq" style="background:${escapeHtml(t.cor)}">${escapeHtml(t.nome || " ")}</span><button type="button" class="btn btn-ghost btn-sm" data-pv-act="etq-del" data-i="${i}">Remover</button></div>`).join("")}
-      <label class="pv-pop-l">Nome da nova etiqueta<input type="text" id="pv-etq-nome" maxlength="40" placeholder="Opcional"></label>
-      <div class="pv-cores">${PV_CORES.map(c => `<button type="button" class="pv-cor" style="background:${c}" data-pv-act="etq-add" data-cor="${c}" aria-label="Adicionar etiqueta ${c}"></button>`).join("")}</div>
+      ${pvTagLib.length ? `<div class="pv-tr-k">Etiquetas do quadro</div>` + pvTagLib.map((t, i) => `<label class="pv-memb"><input type="checkbox" data-pv-tag="${i}" ${tem(t) ? "checked" : ""}><span class="pv-etq pv-etq-w" style="background:${escapeHtml(t.cor)}">${escapeHtml(t.nome || " ")}</span></label>`).join("") : ""}
+      <div class="pv-tr-k">Criar uma nova etiqueta</div>
+      <label class="pv-pop-l">Nome<input type="text" id="pv-etq-nome" maxlength="40" placeholder="Ex.: Urgente"></label>
+      <div class="pv-cores">${PV_CORES.map(c => `<button type="button" class="pv-cor" style="background:${c}" data-pv-act="etq-add" data-cor="${c}" aria-label="Criar etiqueta ${c}"></button>`).join("")}</div>
     </div>`;
   }
   if (pvPop === "ck") {
@@ -280,7 +292,7 @@ function pvRenderDetail() {
         </div>` : ""}
         ${pvPopHtml(a)}
         ${(a.etiquetas || []).length || a.prazo || (a.membros || []).length ? `<div class="pv-tr-meta">
-          ${(a.etiquetas || []).length ? `<div><div class="pv-tr-k">Etiquetas</div>${a.etiquetas.map(t => `<span class="pv-etq" style="background:${escapeHtml(t.cor)}">${escapeHtml(t.nome || " ")}</span>`).join(" ")}</div>` : ""}
+          ${(a.etiquetas || []).length ? `<div><div class="pv-tr-k">Etiquetas</div>${a.etiquetas.map(t => `<span class="pv-etq pv-etq-w" style="background:${escapeHtml(t.cor)}">${escapeHtml(t.nome || " ")}</span>`).join(" ")}</div>` : ""}
           ${a.prazo ? `<div><div class="pv-tr-k">Data</div><span class="pv-badge">${pvDateBR(a.prazo)}</span></div>` : ""}
           ${(a.membros || []).length ? `<div><div class="pv-tr-k">Membros</div><span class="pv-avs">${a.membros.map(id => pvAvatar(id)).join("")}</span></div>` : ""}
         </div>` : ""}
@@ -611,9 +623,16 @@ function pvBind() {
   });
   root.addEventListener("click", e => {
     if (e.target.closest(".pv-check")) return;  /* marcar item no card não seleciona o aluno */
+    if (e.target.closest("[data-pv-tagtoggle]")) { pvTagsTexto = !pvTagsTexto; pvLS("pv-tags-texto", pvTagsTexto ? "1" : "0"); pvRender(); return; }
     const card = e.target.closest("[data-pv-card]");
     if (card) { pvSel = card.dataset.pvCard; pvPop = null; pvAtiv = null; pvRender(); pvCarregarMembros().then(() => { if (pvSel) { const a = document.getElementById("pv-det"); } }); pvCarregarAtiv(); return; }
     const b = e.target.closest("[data-pv-act]");
+    if (b && b.dataset.pvAct === "collapse") {
+      pvColapsadas.has(b.dataset.id) ? pvColapsadas.delete(b.dataset.id) : pvColapsadas.add(b.dataset.id);
+      pvLS("pv-colapsadas", [...pvColapsadas].join(","));
+      pvRender();
+      return;
+    }
     if (!b || !pvCanEdit()) return;
     const act = b.dataset.pvAct;
     if (act === "edit-step") pvOpenEdit(b.dataset.id);
@@ -639,6 +658,15 @@ function pvBind() {
   root.addEventListener("change", e => {
     const mv = e.target.closest("#pv-move-sel");
     if (mv && pvCanEdit() && pvSel) { pvMoveTo(pvSel, mv.value).then(pvCarregarAtiv); return; }
+    const tg = e.target.closest("[data-pv-tag]");
+    if (tg && pvCanEdit()) {
+      const a = pvData.alunos.find(x => x.enrollment_id === pvSel), t = pvTagLib[Number(tg.dataset.pvTag)];
+      if (a && t) {
+        const sem = (a.etiquetas || []).filter(x => !(x.cor === t.cor && x.nome === t.nome));
+        pvSalvarCartao({ etiquetas: tg.checked ? [...sem, { cor: t.cor, nome: t.nome }] : sem });
+      }
+      return;
+    }
     const mb = e.target.closest("[data-pv-memb]");
     if (mb && pvCanEdit()) {
       const a = pvData.alunos.find(x => x.enrollment_id === pvSel);
