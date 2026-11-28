@@ -3873,3 +3873,9 @@ html.pv-modal-open { overflow: hidden; }
 .quote-lock-msg { margin: 0 0 12px; font-weight: 600; }
 .quote-lock-msg[hidden] { display: none; }
 #subview-cotacao-builder.quote-locked .quote-form-body { opacity: .78; pointer-events: none; }
+
+/* Minhas comissões (consultor) */
+#view-mincomissoes .mc-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px}
+#view-mincomissoes .mc-filtros input[type=search]{min-width:200px}
+#view-mincomissoes .stat-card .muted-note{display:block;margin-top:4px}
+#view-mincomissoes tfoot td{font-weight:600;border-top:2px solid var(--border,#e5e7eb)}

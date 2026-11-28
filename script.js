@@ -20,6 +20,8 @@ function canAccessView(view) {
   /* WhatsApp: caixa de entrada do número da empresa — ADM e Gerente veem tudo, Consultor só as conversas dos próprios leads */
   if (view === "whatsapp") return ["ADM", "Gerente", "Consultor"].includes(session.role);
   if (view === "usuarios") return session.role === "ADM";
+  /* Minhas comissões: planilha de acompanhamento do consultor (só as dele; o banco devolve apenas as linhas dele) */
+  if (view === "mincomissoes") return session.role === "Consultor";
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";
@@ -248,6 +250,7 @@ function switchView(view) {
   if (view === "templates" && typeof renderEmailTemplates === "function") renderEmailTemplates();
   if (view === "agenda" && typeof renderAgendaScreen === "function") renderAgendaScreen();
   if (view === "financeiro" && typeof showFinanceiroDashboard === "function") showFinanceiroDashboard();
+  if (view === "mincomissoes" && typeof renderMinhasComissoes === "function") renderMinhasComissoes();
   if (view === "mensagens" && typeof renderMensagens === "function") renderMensagens();
   if (view === "posvenda" && typeof renderPosVenda === "function") renderPosVenda();
   if (view === "colaboradores" && typeof showTimeTab === "function") {
