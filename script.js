@@ -9266,20 +9266,23 @@ function formFromDb(r) {
   return {
     id: r.id, title: r.title || t("forms.newTitle"), subtitle: r.subtitle || "",
     slug: r.slug, fields: Array.isArray(r.fields) ? r.fields : [], active: r.active !== false,
+    ownerId: r.owner_user_id || null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
   };
 }
 function formToDb(f) {
   return {
     id: f.id, title: f.title, subtitle: f.subtitle, slug: f.slug,
-    fields: f.fields, active: f.active, updated_at: new Date().toISOString(),
+    fields: f.fields, active: f.active, owner_user_id: f.ownerId || null, updated_at: new Date().toISOString(),
   };
 }
 
 async function loadForms() {
   const { data, error } = await supabase.from("forms").select("*").order("created_at", { ascending: false });
   if (error) { console.error("Erro ao carregar formulários:", error); return []; }
-  return data.map(formFromDb);
+  /* influenciador só vê o(s) formulário(s) em que ele é o responsável (o banco já filtra; isto cobre o "ver como") */
+  const mine = session && session.role === "Influencer" ? data.filter(r => r.owner_user_id === session.id) : data;
+  return mine.map(formFromDb);
 }
 function formSubmissionFromDb(r) {
   return {
@@ -9290,7 +9293,12 @@ function formSubmissionFromDb(r) {
 async function loadFormSubmissions() {
   const { data, error } = await supabase.from("form_submissions").select("*").order("created_at", { ascending: false });
   if (error) { console.error("Erro ao carregar respostas de formulários:", error); return []; }
-  return data.map(formSubmissionFromDb);
+  let ids = null;
+  if (session && session.role === "Influencer") {
+    const r = await supabase.from("forms").select("id").eq("owner_user_id", session.id);
+    ids = new Set((r.data || []).map(x => x.id));
+  }
+  return data.filter(r => !ids || ids.has(r.form_id)).map(formSubmissionFromDb);
 }
 async function markSubmissionLeadRemote(submissionId, leadId) {
   const { error } = await supabase.from("form_submissions").update({ lead_id: leadId }).eq("id", submissionId);
@@ -9592,6 +9600,16 @@ const formBtnCopyLink = document.getElementById("form-btn-copy-link");
 const formBtnCopyLinkMeta = document.getElementById("form-btn-copy-link-meta");
 let formModalSlug = "";
 
+function fillFormOwnerSelect(current) {
+  const sel = document.getElementById("form-field-owner");
+  const wrap = document.getElementById("form-owner-wrap");
+  if (!sel || !wrap) return;
+  wrap.style.display = canManageForms() ? "" : "none";
+  const infl = (typeof users !== "undefined" ? users : []).filter(u => u.role === "Influencer" && (u.active !== false || u.id === current));
+  sel.innerHTML = `<option value="">— Nenhum (só a equipe vê) —</option>` + infl.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}</option>`).join("");
+  sel.value = current || "";
+  sel.disabled = formBuilderReadOnly;
+}
 function openFormModal(id) {
   formBuilderForm.reset();
   const existing = id ? forms.find(f => f.id === id) : null;
@@ -9604,6 +9622,7 @@ function openFormModal(id) {
     document.getElementById("form-field-subtitle").value = existing.subtitle;
     formBuilderFields = existing.fields.map(f => ({ ...f, options: f.options || [] }));
     formModalSlug = existing.slug;
+    fillFormOwnerSelect(existing.ownerId);
     formBtnDelete.style.display = formBuilderReadOnly ? "none" : "inline-block";
     formBtnCopyLink.style.display = "inline-block";
     formBtnCopyLinkMeta.style.display = "inline-block";
@@ -9612,6 +9631,7 @@ function openFormModal(id) {
     document.getElementById("form-id").value = "";
     formBuilderFields = [];
     formModalSlug = "";
+    fillFormOwnerSelect("");
     formBtnDelete.style.display = "none";
     formBtnCopyLink.style.display = "none";
     formBtnCopyLinkMeta.style.display = "none";
@@ -9676,6 +9696,7 @@ formBuilderForm.addEventListener("submit", async e => {
       ...(f.type === "select" ? { options: cleanFormOptions(f) } : {}),
     })),
     active: true,
+    ownerId: document.getElementById("form-field-owner").value || null,
   };
 
   const saved = await saveFormRemote(data);
