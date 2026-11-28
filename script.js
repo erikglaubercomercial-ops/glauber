@@ -11281,6 +11281,24 @@ function renderUsersDashboard() {
   document.getElementById("users-stat-adm").textContent = users.filter(u => u.role === "ADM").length;
 }
 
+/* influenciador: o nome do login e a origem são o mesmo texto (a visibilidade dos leads usa isso, além do link de divulgação) */
+const infNorm = x => String(x || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function refreshInfluencerOriginField(role, currentName) {
+  const wrap = document.getElementById("user-inf-origin-wrap");
+  const sel = document.getElementById("user-field-inf-origin");
+  const nameInput = document.getElementById("user-field-name");
+  const show = role === "Influencer";
+  wrap.style.display = show ? "" : "none";
+  if (!show) { nameInput.readOnly = false; return; }
+  const origens = SOURCES.filter(s => sourceInfluencerConfig[s] && sourceInfluencerConfig[s].isInfluencer);
+  sel.innerHTML = `<option value="">Criar origem com o nome acima</option>` + origens.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
+  const igual = origens.find(s => infNorm(s) === infNorm(currentName));
+  sel.value = igual || "";
+  nameInput.readOnly = !!sel.value;
+  if (sel.value) nameInput.value = sel.value;
+  sel.onchange = () => { nameInput.readOnly = !!sel.value; if (sel.value) nameInput.value = sel.value; };
+}
+
 function openUserModal(id) {
   const u = users.find(u => u.id === id);
   if (!u) return;
@@ -11300,9 +11318,11 @@ function openUserModal(id) {
   teamSel.value = u.team_id || "";
   const showTeam = r => r === "Consultor" || r === "Gerente";
   document.getElementById("user-team-wrap").style.display = showTeam(u.role) ? "" : "none";
+  refreshInfluencerOriginField(u.role, u.name);
   document.getElementById("user-field-role").onchange = ev => {
     document.getElementById("user-team-wrap").style.display = showTeam(ev.target.value) ? "" : "none";
     fillSecondaryRoleSelect(ev.target.value, document.getElementById("user-field-secondary").value);
+    refreshInfluencerOriginField(ev.target.value, document.getElementById("user-field-name").value);
   };
   document.getElementById("user-field-role").disabled = isLastAdmin;
   document.getElementById("user-field-active").disabled = isLastAdmin;
@@ -11362,6 +11382,23 @@ userForm.addEventListener("submit", async e => {
   }
 
   u.name = document.getElementById("user-field-name").value.trim();
+  if (role === "Influencer") {
+    const escolhida = document.getElementById("user-field-inf-origin").value;
+    if (escolhida) u.name = escolhida;
+    /* origem ainda não existe: cria, já marcada como de influenciador (a comissão se configura em Gerenciar origens) */
+    const existente = SOURCES.find(x => infNorm(x) === infNorm(u.name));
+    if (!existente && u.name) {
+      SOURCES.push(u.name);
+      sourceInfluencerConfig[u.name] = { isInfluencer: true, commissionPct: 0, mode: "percentage", fixedAm: 0, fixedPm: 0, isPaid: false };
+      await addSourceRemote(u.name);
+      await updateSourceInfluencerRemote(u.name, sourceInfluencerConfig[u.name]);
+    } else if (existente && !(sourceInfluencerConfig[existente] || {}).isInfluencer) {
+      const cfg = sourceInfluencerConfig[existente] || { commissionPct: 0, mode: "percentage", fixedAm: 0, fixedPm: 0, isPaid: false };
+      cfg.isInfluencer = true;
+      sourceInfluencerConfig[existente] = cfg;
+      await updateSourceInfluencerRemote(existente, cfg);
+    }
+  }
   u.role = role;
   u.active = active;
   u.team_id = (role === "Consultor" || role === "Gerente") ? (document.getElementById("user-field-team").value || null) : null;
