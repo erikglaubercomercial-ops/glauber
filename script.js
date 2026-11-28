@@ -3808,7 +3808,11 @@ async function saveQuoteRow(q) {
 }
 async function deleteQuoteRemote(id) {
   const { error } = await supabase.from("quotes").delete().eq("id", id);
-  if (error) console.error("Erro ao excluir cotação:", error);
+  if (error) {
+    console.error("Erro ao excluir cotação:", error);
+    if (error.code === "42501" && /cotação|cotacao/i.test(error.message || "")) alert(error.message);
+    quotes = await loadQuotes();
+  }
 }
 
 let quotes = [];
@@ -4424,7 +4428,8 @@ function quoteAplicaBloqueio(q) {
   });
   document.getElementById("q-btn-salvar").style.display = motivo ? "none" : "";
   document.getElementById("q-btn-limpar").style.display = motivo ? "none" : "";
-  if (motivo) document.getElementById("q-btn-excluir").style.display = "none";
+  /* cotação aceita: só o ADM exclui (o botão fica para ele); cotação de outro consultor: sem exclusão */
+  if (motivo && !(motivo === "accepted" && session && session.role === "ADM")) document.getElementById("q-btn-excluir").style.display = "none";
 }
 
 function openQuoteBuilder(id) {
