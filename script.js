@@ -7914,24 +7914,10 @@ scommBtnDelete.addEventListener("click", async () => {
 });
 
 /* ---- envios às escolas ---- */
-/* filtros da tela de envios: nome/e-mail/telefone, escola e período do envio */
-const transfersFilter = { q: "", school: "", from: "", to: "" };
-function transferMatchesFilter(x, e) {
-  if (transfersFilter.school && e.school !== transfersFilter.school) return false;
-  if (!finPerOk("transfers", x.sentAt)) return false;
-  if (transfersFilter.from && String(x.sentAt) < transfersFilter.from) return false;
-  if (transfersFilter.to && String(x.sentAt) > transfersFilter.to) return false;
-  const q = normalizeImportStr(transfersFilter.q);
-  if (q && !normalizeImportStr(`${e.name || ""} ${e.email || ""} ${e.phone || ""}`).includes(q)) return false;
-  return true;
-}
-function populateTransferSchoolOptions() {
-  const sel = document.getElementById("fin-transfers-school");
-  const current = sel.value;
-  const schools = [...new Set(schoolTransfers.map(x => (enrollments.find(e => e.id === x.enrollmentId) || {}).school).filter(Boolean))].sort();
-  sel.innerHTML = `<option value="">Escola (todas)</option>` + schools.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
-  sel.value = schools.includes(current) ? current : "";
-}
+/* Tela por aluno, no mesmo visual da tela de comissões: Net da escola × o que já foi enviado
+   (normalmente matrícula + saldo final). A barra mostra o enviado dentro do Net. */
+const transfersFilter = { q: "", school: "", consultor: "", status: "" };
+
 /* situação do aluno com a escola: Net da partilha (o que a Peregrinos deve à escola) menos a soma dos envios.
    Sempre conta TODOS os envios do aluno, não só os que estão na lista filtrada. */
 function schoolLeadKey(enrollmentId) {
@@ -7944,87 +7930,174 @@ function schoolNetOfLead(leadId) {
   if (!sps.length || sps.some(s => s.netCourse == null)) return null;
   return round2(sps.reduce((s, p) => s + p.netCourse, 0));
 }
-/* net === null → Net ainda não informado; cum = soma enviada até este ponto */
-function schoolSituacaoHtml(net, cum) {
-  if (net == null) {
-    return `<span title="Net da escola ainda não informado (Financeiro › Partilha por venda)">Net não informado</span><div>Enviado até aqui: ${currency(cum)}</div>`;
-  }
-  const falta = round2(net - cum);
-  const linha = `<div>${currency(cum)} de ${currency(net)}</div>`;
-  if (Math.abs(falta) < 0.005) return `<span class="badge badge-good">Escola quitada</span>${linha}`;
-  if (falta < 0) return `<span class="badge badge-warn" title="A soma enviada passou do Net da escola. Confira se algum envio foi lançado em duplicidade.">Enviado a mais ${currency(-falta)}</span>${linha}`;
-  return `<b>Falta enviar ${currency(falta)}</b>${linha}`;
-}
-function renderSchoolTransfers() {
-  const enrById = id => enrollments.find(e => e.id === id);
-  populateTransferSchoolOptions();
-  finPerMount("transfers", schoolTransfers.map(x => x.sentAt));
-  const all = schoolTransfers.slice().sort((a, b) => String(b.sentAt).localeCompare(String(a.sentAt)) || b.createdAt - a.createdAt);
-  const sorted = all.filter(x => transferMatchesFilter(x, enrById(x.enrollmentId) || {}));
-  const filtering = Object.values(transfersFilter).some(Boolean) || finPerActive("transfers");
 
-  const toggle = document.getElementById("fin-transfers-filter-toggle");
-  toggle.classList.toggle("active", filtering);
-  document.getElementById("fin-transfers-filter-count").textContent = filtering ? `${sorted.length} de ${all.length} envio(s)` : "";
+const ST_CLIP = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+const ST_STATUS = {
+  quitada: { rotulo: "Quitada", pill: "k-liberada" },
+  falta: { rotulo: "Falta enviar", pill: "k-prevista" },
+  amais: { rotulo: "Enviado a mais", pill: "k-retida" },
+  semnet: { rotulo: "Sem Net", pill: "k-paga" },
+};
 
-  const empty = document.getElementById("fin-transfers-empty");
-  empty.style.display = sorted.length === 0 ? "block" : "none";
-  empty.textContent = all.length === 0 ? t("fin.noTransfers") : "Nenhum envio encontrado com esses filtros.";
-
-  /* soma por aluno (dentro dos filtros): só aparece na linha quando o aluno tem mais de um envio */
-  const byStudent = new Map();
-  sorted.forEach(x => {
-    const row = byStudent.get(x.enrollmentId) || { total: 0, count: 0 };
-    row.total += x.amount; row.count += 1;
-    byStudent.set(x.enrollmentId, row);
-  });
-  const grand = sorted.reduce((s, x) => s + x.amount, 0);
-  document.getElementById("fin-transfers-total").textContent = sorted.length
-    ? `${t("fin.transfersTotal")}: ${currency(grand)} · ${byStudent.size} ${t("fin.transfersStudents")}` : "";
-
-  /* soma acumulada por aluno, do envio mais antigo ao mais novo: cada linha mostra como o aluno ficou depois dela */
-  const running = new Map(), after = new Map();
+/* um registro por aluno, com os envios em ordem e a soma acumulada depois de cada um */
+function schoolStudents() {
+  const byKey = new Map();
   schoolTransfers.slice().sort((a, b) => String(a.sentAt).localeCompare(String(b.sentAt)) || a.createdAt - b.createdAt).forEach(x => {
     const k = schoolLeadKey(x.enrollmentId);
-    const c = round2((running.get(k) || 0) + (Number(x.amount) || 0));
-    running.set(k, c); after.set(x.id, c);
+    const s = byKey.get(k) || { key: k, sends: [], sent: 0 };
+    s.enrollmentId = x.enrollmentId;
+    s.sent = round2(s.sent + (Number(x.amount) || 0));
+    s.sends.push({ x, cum: s.sent });
+    byKey.set(k, s);
   });
-
-  /* uma tabela só, uma linha por envio (o mais recente primeiro) */
-  const tbody = document.getElementById("fin-transfers-tbody");
-  tbody.innerHTML = "";
-  sorted.forEach(x => {
-    const e = enrById(x.enrollmentId) || {};
-    const situacao = schoolSituacaoHtml(schoolNetOfLead(e.leadId), after.get(x.id) || 0);
-    const obs = x.notes ? escapeHtml(x.notes) : "";
-    const proof = x.filePath ? `<span class="badge badge-good">Comprovante</span>` : "";
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td class="cell-muted">${x.sentAt ? formatDate(x.sentAt) : "—"}</td>
-      <td class="cell-primary">${leadLink(e.leadId, e.name || "—")}${e.email ? `<div class="cell-muted">${escapeHtml(e.email)}</div>` : ""}</td>
-      <td class="cell-muted">${escapeHtml(e.school || "—")}</td>
-      <td class="cell-primary">${currency(x.amount)}</td>
-      <td class="cell-muted transfer-situacao">${situacao}</td>
-      <td class="cell-muted">${obs || proof ? `${obs}${obs && proof ? " " : ""}${proof}` : "—"}</td>
-      <td class="cell-actions">›</td>`;
-    tr.addEventListener("click", () => openTransferModal(x.id));
-    tbody.appendChild(tr);
+  return [...byKey.values()].map(s => {
+    const e = enrollments.find(v => v.id === s.enrollmentId) || {};
+    const deal = e.leadId ? deals.find(d => d.leadId === e.leadId) : null;
+    const consultorId = (deal && dealConsultorId(deal)) || e.consultorId || "";
+    const net = schoolNetOfLead(e.leadId);
+    const falta = net == null ? null : round2(net - s.sent);
+    const status = net == null ? "semnet" : Math.abs(falta) < 0.005 ? "quitada" : falta < 0 ? "amais" : "falta";
+    let prev = 0;
+    s.sends.forEach((w, i) => {
+      if (net == null) w.tag = i === 0 ? "Matrícula" : "Envio";
+      else if (w.cum + 0.005 >= net) w.tag = prev + 0.005 < net ? "Quitou" : "A mais";
+      else w.tag = i === 0 ? "Matrícula" : "Parcela";
+      prev = w.cum;
+    });
+    const user = consultorId ? users.find(u => u.id === consultorId) : null;
+    return Object.assign(s, { e, net, falta, status, consultorId, consultor: user ? user.name : "", last: s.sends[s.sends.length - 1].x.sentAt });
   });
 }
+function schoolStudentMatches(s) {
+  const e = s.e;
+  if (transfersFilter.school && e.school !== transfersFilter.school) return false;
+  if (transfersFilter.consultor) {
+    if (transfersFilter.consultor === "__none" ? s.consultorId : s.consultorId !== transfersFilter.consultor) return false;
+  }
+  if (!finPerOk("transfers", s.last)) return false;
+  const q = normalizeImportStr(transfersFilter.q);
+  if (q && !normalizeImportStr(`${e.name || ""} ${e.email || ""} ${e.phone || ""}`).includes(q)) return false;
+  return true;
+}
+function schoolStatusMatches(s) {
+  const f = transfersFilter.status;
+  return !f || (f === "atencao" ? (s.status === "semnet" || s.status === "amais") : s.status === f);
+}
+function populateTransferFilters(students) {
+  const fill = (id, first, items) => {
+    const sel = document.getElementById(id), cur = sel.value;
+    sel.innerHTML = `<option value="">${first}</option>` + items.map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join("");
+    sel.value = items.some(([v]) => v === cur) ? cur : "";
+  };
+  fill("fin-transfers-school", "Todas as escolas", [...new Set(students.map(s => s.e.school).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => [v, v]));
+  const cons = new Map();
+  students.forEach(s => { if (s.consultorId && s.consultor) cons.set(s.consultorId, s.consultor); });
+  const items = [...cons.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  if (students.some(s => !s.consultorId)) items.push(["__none", "Sem consultor"]);
+  fill("fin-transfers-consultor", "Todos os consultores", items);
+  transfersFilter.school = document.getElementById("fin-transfers-school").value;
+  transfersFilter.consultor = document.getElementById("fin-transfers-consultor").value;
+}
+function schoolNota(s) {
+  const n = s.sends.length;
+  if (s.status === "quitada") {
+    const q = s.sends.find(w => w.tag === "Quitou");
+    return q ? `Net enviado por completo em ${formatDate(q.x.sentAt)}.` : "Net enviado por completo.";
+  }
+  if (s.status === "falta") {
+    return n === 1
+      ? `Matrícula enviada em ${formatDate(s.sends[0].x.sentAt)} (${currency(s.sent)}). Falta o saldo de ${currency(s.falta)} para quitar.`
+      : `Já enviado ${currency(s.sent)} em ${n} envios. Falta ${currency(s.falta)} para quitar.`;
+  }
+  if (s.status === "amais") return `Passou do Net em ${currency(-s.falta)}. Confira se algum envio foi lançado em duplicidade.`;
+  return "Informe o Net da escola em Financeiro › Partilha por venda para calcular o que falta.";
+}
+function schoolRowHtml(s) {
+  const e = s.e, st = ST_STATUS[s.status];
+  const turno = typeof classifyTurnoShift === "function" ? classifyTurnoShift(e.turno) : null;
+  const pc = s.net > 0 ? Math.max(0, Math.min(100, Math.round(s.sent / s.net * 100))) : 0;
+  const barCls = s.status === "quitada" ? "ok" : s.status === "amais" ? "bad" : "";
+  const n = s.sends.length;
+  const envios = s.sends.map(w => `<button type="button" class="st-send" data-st-edit="${w.x.id}" title="${escapeHtml(w.x.notes ? w.x.notes : "Abrir este envio")}">
+      <span class="st-send-d">${formatDate(w.x.sentAt)}</span><b>${currency(w.x.amount)}</b><em class="st-tag t-${w.tag === "Quitou" ? "quitou" : w.tag === "A mais" ? "amais" : "n"}">${w.tag}</em>${w.x.filePath ? `<span class="st-clip" title="Tem comprovante">${ST_CLIP}</span>` : ""}</button>`).join("");
+  return `<tr>
+    <td class="mc-date">${s.last ? formatDate(s.last) : "—"}</td>
+    <td><div class="mc-cli">${leadLink(e.leadId, e.name || "—")}</div>${e.email ? `<div class="mc-dim st-mail">${escapeHtml(e.email)}</div>` : ""}</td>
+    <td class="mc-esc">${escapeHtml(e.school || "—")}${turno ? " · " + turno.toUpperCase() : ""}</td>
+    <td class="mc-dim">${escapeHtml(s.consultor || "—")}</td>
+    <td class="mc-num">${s.net == null ? "—" : currency(s.net)}</td>
+    <td class="mc-num mc-com">${s.falta == null ? "—" : currency(Math.max(0, s.falta))}</td>
+    <td><div class="mc-pg"><div class="mc-pg-top"><b>${currency(s.sent)}</b><span>${n} ${n === 1 ? "envio" : "envios"}</span></div>${s.net == null ? "" : `<div class="mc-bar"><i class="${barCls}" style="width:${pc}%"></i></div>`}</div></td>
+    <td><div class="st-sends">${envios}</div></td>
+    <td><span class="mc-pill ${st.pill}"><i></i>${st.rotulo}</span><div class="mc-nota">${escapeHtml(schoolNota(s))}</div>${s.status === "falta" ? `<button type="button" class="st-add" data-st-add="${s.enrollmentId}" data-falta="${s.falta}">+ Registrar saldo (${currency(s.falta)})</button>` : ""}</td>
+  </tr>`;
+}
 
-document.getElementById("fin-transfers-filter-toggle").addEventListener("click", () => {
-  const box = document.getElementById("fin-transfers-filters");
-  box.style.display = box.style.display === "none" ? "" : "none";
-});
+let schoolTransfersShown = [];
+function renderSchoolTransfers() {
+  const students = schoolStudents();
+  populateTransferFilters(students);
+  finPerMount("transfers", students.map(s => s.last));
+  const base = students.filter(schoolStudentMatches);
+  const lista = base.filter(schoolStatusMatches)
+    .sort((a, b) => String(b.last).localeCompare(String(a.last)) || (a.e.name || "").localeCompare(b.e.name || ""));
+  schoolTransfersShown = lista;
+
+  const cnt = f => base.filter(f).length;
+  const chips = [
+    ["", "Todas", base.length],
+    ["falta", "Falta enviar", cnt(s => s.status === "falta")],
+    ["quitada", "Quitada", cnt(s => s.status === "quitada")],
+    ["atencao", "Atenção", cnt(s => s.status === "semnet" || s.status === "amais")],
+  ];
+  document.getElementById("fin-transfers-chips").innerHTML = chips.map(([v, r, n]) =>
+    `<button type="button" class="mc-chip ${transfersFilter.status === v ? "on" : ""}" data-st-status="${v}" title="${v === "atencao" ? "Enviado a mais ou Net ainda não informado" : ""}">${r}<span>${n}</span></button>`).join("");
+
+  document.getElementById("fin-transfers-tbody").innerHTML = lista.map(schoolRowHtml).join("");
+  const sum = f => round2(lista.reduce((a, s) => a + (f(s) || 0), 0));
+  document.getElementById("fin-transfers-tfoot").innerHTML = lista.length
+    ? `<tr><td colspan="4">${lista.length} aluno(s)</td><td class="r">${currency(sum(s => s.net))}</td><td class="r mc-com">${currency(sum(s => (s.falta > 0 ? s.falta : 0)))}</td><td>${currency(sum(s => s.sent))} enviados</td><td colspan="2"></td></tr>` : "";
+
+  const empty = document.getElementById("fin-transfers-empty");
+  empty.style.display = lista.length === 0 ? "block" : "none";
+  empty.textContent = students.length === 0 ? t("fin.noTransfers") : "Nenhum aluno encontrado com esses filtros.";
+}
+
+function exportSchoolTransfers() {
+  const campo = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  const rows = [["Último envio", "Aluno", "E-mail", "Escola", "Turno", "Consultor", "Net da escola", "Enviado", "Falta enviar", "Situação", "Envios"]]
+    .concat(schoolTransfersShown.map(s => {
+      const turno = typeof classifyTurnoShift === "function" ? classifyTurnoShift(s.e.turno) : null;
+      return [formatDate(s.last), s.e.name || "", s.e.email || "", s.e.school || "", turno ? turno.toUpperCase() : "", s.consultor || "Sem consultor",
+        s.net == null ? "" : s.net, s.sent, s.falta == null ? "" : Math.max(0, s.falta), ST_STATUS[s.status].rotulo,
+        s.sends.map(w => `${formatDate(w.x.sentAt)}: ${w.x.amount} (${w.tag})`).join(" | ")];
+    }));
+  const csv = "﻿" + rows.map(r => r.map(campo).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "envios-as-escolas.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 document.getElementById("fin-transfers-search").addEventListener("input", e => { transfersFilter.q = e.target.value; renderSchoolTransfers(); });
 document.getElementById("fin-transfers-school").addEventListener("change", e => { transfersFilter.school = e.target.value; renderSchoolTransfers(); });
-document.getElementById("fin-transfers-from").addEventListener("input", e => { transfersFilter.from = e.target.value; renderSchoolTransfers(); });
-document.getElementById("fin-transfers-to").addEventListener("input", e => { transfersFilter.to = e.target.value; renderSchoolTransfers(); });
-document.getElementById("fin-transfers-clear").addEventListener("click", () => {
-  Object.assign(transfersFilter, { q: "", school: "", from: "", to: "" });
-  finPerReset("transfers");
-  ["fin-transfers-search", "fin-transfers-school", "fin-transfers-from", "fin-transfers-to"].forEach(id => { document.getElementById(id).value = ""; });
+document.getElementById("fin-transfers-consultor").addEventListener("change", e => { transfersFilter.consultor = e.target.value; renderSchoolTransfers(); });
+document.getElementById("fin-transfers-export").addEventListener("click", exportSchoolTransfers);
+document.getElementById("fin-transfers-chips").addEventListener("click", e => {
+  const b = e.target.closest("[data-st-status]");
+  if (!b) return;
+  transfersFilter.status = b.dataset.stStatus;
   renderSchoolTransfers();
+});
+document.getElementById("fin-transfers-tbody").addEventListener("click", e => {
+  const edit = e.target.closest("[data-st-edit]");
+  if (edit) { openTransferModal(edit.dataset.stEdit); return; }
+  const add = e.target.closest("[data-st-add]");
+  if (add) {
+    openTransferModal(null, add.dataset.stAdd);
+    document.getElementById("transfer-field-amount").value = add.dataset.falta;
+    transferBalanceUi();
+  }
 });
 
 const transferModalBackdrop = document.getElementById("transfer-modal-backdrop");

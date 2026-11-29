@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PEREGRINOS</title>
-<link rel="stylesheet" href="style.css?v=1795949475">
+<link rel="stylesheet" href="style.css?v=1795949825">
 <script src="email-validator.js?v=1795950005" defer></script>
 <link rel="stylesheet" href="bio.css?v=1794442137">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -1170,24 +1170,21 @@
               <h2 data-i18n="fin.tabSchoolTransfers">Envios às Escolas</h2>
               <button type="button" class="btn btn-primary btn-sm" id="btn-new-transfer" data-i18n="fin.newTransfer">+ Registrar envio</button>
             </div>
-            <div data-fin-per="transfers"></div>
-            <div class="transfers-total" id="fin-transfers-total"></div>
-            <div class="transfers-filter-bar">
-              <button type="button" class="btn btn-ghost btn-sm" id="fin-transfers-filter-toggle">Filtros</button>
-              <span class="muted-note" id="fin-transfers-filter-count"></span>
+            <div class="mc-tools">
+              <label class="mc-search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="fin-transfers-search" placeholder="Buscar por nome ou e-mail…" autocomplete="off"></label>
+              <select id="fin-transfers-school" class="mc-sel"><option value="">Todas as escolas</option></select>
+              <select id="fin-transfers-consultor" class="mc-sel"><option value="">Todos os consultores</option></select>
+              <span class="mc-grow"></span>
+              <button type="button" class="mc-export" id="fin-transfers-export"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span>Exportar CSV</span></button>
             </div>
-            <div class="filter-bar" id="fin-transfers-filters" style="display:none;">
-              <input type="search" id="fin-transfers-search" placeholder="Buscar por nome ou e-mail" autocomplete="off">
-              <select id="fin-transfers-school"><option value="">Escola (todas)</option></select>
-              <label class="filter-inline">De <input type="date" id="fin-transfers-from"></label>
-              <label class="filter-inline">Até <input type="date" id="fin-transfers-to"></label>
-              <button type="button" class="btn btn-ghost btn-sm" id="fin-transfers-clear">Limpar filtros</button>
-            </div>
-            <table class="data-table">
-              <thead><tr><th data-i18n="common.date">Data</th><th data-i18n="common.client">Cliente</th><th data-i18n="enr.school">Escola</th><th data-i18n="fin.transfersSent">Enviado à escola</th><th title="Como o aluno fica com a escola depois deste envio: soma enviada até aqui comparada com o Net da escola (Financeiro › Partilha por venda)">Situação com a escola</th><th data-i18n="common.notes">Notas</th><th></th></tr></thead>
+            <div class="mc-per" data-fin-per="transfers"></div>
+            <div class="mc-chips" id="fin-transfers-chips"></div>
+            <div class="mc-scroll"><table class="mc-table">
+              <thead><tr><th title="Data do último envio do aluno">Data</th><th>Aluno</th><th>Escola</th><th>Consultor</th><th class="r" title="Valor que a Peregrinos paga à escola (Net, na Partilha por venda)">Net da escola</th><th class="r">Falta enviar</th><th>Enviado à escola</th><th>Envios</th><th>Situação</th></tr></thead>
               <tbody id="fin-transfers-tbody"></tbody>
-            </table>
-            <div class="empty-hint" id="fin-transfers-empty" style="display:none;" data-i18n="fin.noTransfers">Nenhum envio para escola registrado ainda.</div>
+              <tfoot id="fin-transfers-tfoot"></tfoot>
+            </table></div>
+            <div class="mc-empty" id="fin-transfers-empty" style="display:none;"></div>
           </div>
         </div>
 
@@ -3377,7 +3374,7 @@
   <script src="comparativo.js?v=1794442137"></script>
   <script src="contrato-modelo.js?v=1795099897"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1795949475"></script>
+  <script src="script.js?v=1795949825"></script>
   <script src="contratos-proposta.js?v=1794442137"></script>
   <script src="ficha-cliente.js?v=1795950006"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>

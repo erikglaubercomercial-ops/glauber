@@ -3972,3 +3972,78 @@ html.pv-modal-open { overflow: hidden; }
 .transfer-balance-next { margin-top: 4px; font-weight: 600; color: var(--text); }
 .transfer-balance-next.good { color: var(--good); }
 .transfer-balance-next.warn { color: var(--warn); }
+
+/* Envios às Escolas: mesmo visual da tela de comissões (cópia escopada) */
+#subview-fin-schooltransfers { --mc-r: 16px; }
+#subview-fin-schooltransfers .mc-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--mc-r); box-shadow: var(--shadow); overflow: hidden; }
+#subview-fin-schooltransfers .mc-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 16px 6px; }
+#subview-fin-schooltransfers .mc-search { display: flex; align-items: center; gap: 8px; min-width: 230px; background: var(--content-bg); border: 1px solid var(--border); border-radius: 999px; padding: 0 14px; color: var(--text-muted); }
+#subview-fin-schooltransfers .mc-search:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(49,103,161,.14); }
+#subview-fin-schooltransfers .mc-search input { border: 0; background: transparent; outline: none; padding: 9px 0; font: inherit; font-size: 13.5px; color: var(--text); width: 100%; }
+#subview-fin-schooltransfers .mc-sel { appearance: none; -webkit-appearance: none; background: var(--content-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237c8aa0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; border: 1px solid var(--border); border-radius: 999px; padding: 9px 32px 9px 14px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; }
+#subview-fin-schooltransfers .mc-sel:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(49,103,161,.14); }
+#subview-fin-schooltransfers .mc-grow { flex: 1; }
+#subview-fin-schooltransfers .mc-export { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+#subview-fin-schooltransfers .mc-export:hover { background: var(--cold-bg); border-color: var(--primary); }
+
+#subview-fin-schooltransfers .mc-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px 14px; }
+#subview-fin-schooltransfers .mc-chip { border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+#subview-fin-schooltransfers .mc-chip span { background: var(--content-bg); color: var(--text-muted); border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 18px; }
+#subview-fin-schooltransfers .mc-chip:hover { border-color: var(--primary); color: var(--primary); }
+#subview-fin-schooltransfers .mc-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+#subview-fin-schooltransfers .mc-chip.on span { background: rgba(255,255,255,.22); color: #fff; }
+
+#subview-fin-schooltransfers .mc-scroll { overflow-x: auto; border-top: 1px solid var(--border); }
+#subview-fin-schooltransfers .mc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+#subview-fin-schooltransfers .mc-table th { position: sticky; top: 0; background: #f8fafc; color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+#subview-fin-schooltransfers .mc-table td { padding: 12px 14px; border-bottom: 1px solid #eef2f7; vertical-align: middle; white-space: nowrap; }
+#subview-fin-schooltransfers .mc-table tbody tr:hover td { background: #f8fbff; }
+#subview-fin-schooltransfers .mc-table .r, #subview-fin-schooltransfers .mc-num { text-align: right; font-variant-numeric: tabular-nums; }
+#subview-fin-schooltransfers .mc-date { color: var(--text-muted); }
+#subview-fin-schooltransfers .mc-cli { font-weight: 700; color: var(--text); }
+#subview-fin-schooltransfers .mc-esc { color: var(--text-muted); }
+#subview-fin-schooltransfers .mc-dim { color: var(--text-muted); }
+#subview-fin-schooltransfers .mc-com { font-weight: 800; color: var(--text); }
+#subview-fin-schooltransfers .mc-cons { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; }
+#subview-fin-schooltransfers .mc-av { width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; flex-shrink: 0; }
+#subview-fin-schooltransfers .mc-tipo { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 8px; }
+#subview-fin-schooltransfers .mc-tipo.t-curso { background: var(--cold-bg); color: var(--cold); }
+#subview-fin-schooltransfers .mc-tipo.t-acom { background: #f1ecfc; color: #7c5cd6; }
+#subview-fin-schooltransfers .mc-pg { min-width: 130px; }
+#subview-fin-schooltransfers .mc-pg-top { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+#subview-fin-schooltransfers .mc-pg-top span { color: var(--text-muted); font-size: 11.5px; }
+#subview-fin-schooltransfers .mc-bar { height: 5px; background: #e8eef6; border-radius: 99px; margin-top: 5px; overflow: hidden; }
+#subview-fin-schooltransfers .mc-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), #5b9bd6); border-radius: 99px; }
+#subview-fin-schooltransfers .mc-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 4px 11px; background: var(--content-bg); color: var(--text-muted); }
+#subview-fin-schooltransfers .mc-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#subview-fin-schooltransfers .mc-pill.k-liberada { background: var(--good-bg); color: var(--good); }
+#subview-fin-schooltransfers .mc-pill.k-prevista { background: var(--warn-bg); color: #c97a10; }
+#subview-fin-schooltransfers .mc-pill.k-retida { background: var(--danger-bg); color: var(--danger); }
+#subview-fin-schooltransfers .mc-pill.k-calculo { background: var(--cold-bg); color: var(--cold); }
+#subview-fin-schooltransfers .mc-pill.k-paga { background: #eef2f7; color: #5b6b82; }
+#subview-fin-schooltransfers .mc-nota { margin-top: 4px; max-width: 250px; white-space: normal; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); }
+#subview-fin-schooltransfers .mc-table tfoot td { padding: 12px 14px; font-size: 12.5px; color: var(--text-muted); background: #f8fafc; }
+#subview-fin-schooltransfers .mc-table tfoot .mc-com { color: var(--text); font-size: 14px; }
+#subview-fin-schooltransfers .mc-empty { padding: 36px 16px; text-align: center; color: var(--text-muted); font-size: 14px; }
+#subview-fin-schooltransfers .mc-per .fin-ov-periods { padding: 6px 16px 4px; gap: 10px; }
+#subview-fin-schooltransfers .mc-per .fin-ov-periods select { border-radius: 999px; padding: 6px 12px; }
+#subview-fin-schooltransfers .mc-per .fin-ov-tab { padding: 5px 11px; font-size: 12px; font-weight: 600; }
+#subview-fin-schooltransfers .mc-per .filter-inline { font-weight: 600; }
+#subview-fin-schooltransfers .mc-tools, #subview-fin-schooltransfers .mc-chips { padding-left: 20px; padding-right: 20px; }
+#subview-fin-schooltransfers .mc-per .fin-ov-periods { padding-left: 20px; }
+#subview-fin-schooltransfers .mc-table td { white-space: nowrap; }
+#subview-fin-schooltransfers .mc-table td .mc-nota { white-space: normal; max-width: 270px; }
+#subview-fin-schooltransfers .mc-bar i.ok { background: linear-gradient(90deg, var(--good), #4ade80); }
+#subview-fin-schooltransfers .mc-bar i.bad { background: linear-gradient(90deg, var(--danger), #f08a82); }
+#subview-fin-schooltransfers .st-mail { font-size: 12px; margin-top: 1px; }
+#subview-fin-schooltransfers .st-sends { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+#subview-fin-schooltransfers .st-send { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 4px 10px; font: inherit; font-size: 12.5px; color: var(--text); cursor: pointer; }
+#subview-fin-schooltransfers .st-send:hover { border-color: var(--primary); background: var(--cold-bg); }
+#subview-fin-schooltransfers .st-send-d { color: var(--text-muted); }
+#subview-fin-schooltransfers .st-tag { font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 1px 7px; border-radius: 99px; background: var(--content-bg); color: var(--text-muted); }
+#subview-fin-schooltransfers .st-tag.t-quitou { background: var(--good-bg); color: var(--good); }
+#subview-fin-schooltransfers .st-tag.t-amais { background: var(--danger-bg); color: var(--danger); }
+#subview-fin-schooltransfers .st-clip { display: inline-flex; color: var(--good); }
+#subview-fin-schooltransfers .st-add { margin-top: 6px; border: 1px dashed var(--primary); background: transparent; color: var(--primary); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+#subview-fin-schooltransfers .st-add:hover { background: var(--cold-bg); }
+@media (max-width: 720px) { #subview-fin-schooltransfers .mc-search { min-width: 100%; } }
