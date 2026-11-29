@@ -7,7 +7,9 @@
 (function () {
   "use strict";
   let dados = null, carregando = false, erro = false;
-  const filtro = { q: "", status: "", tipo: "" };
+  const filtro = { q: "", status: "", tipo: "", consultor: "" };
+  /* ADM/Financeiro/Sócio: veem as linhas de todos os consultores (com filtro por consultor), sem precisar trocar a visão */
+  const modoGestor = () => !!(typeof session !== "undefined" && session && session.role !== "Consultor");
 
   const money = v => (typeof currency === "function" ? currency(Number(v) || 0) : "€ " + (Number(v) || 0).toFixed(2));
   const esc = s => (typeof escapeHtml === "function" ? escapeHtml(String(s == null ? "" : s)) : String(s == null ? "" : s));
@@ -58,7 +60,7 @@
   async function carregar() {
     if (carregando) return;
     carregando = true; erro = false;
-    const args = typeof viewAs !== "undefined" && viewAs.active && viewAs.userId ? { p_consultor: viewAs.userId } : {};
+    const args = modoGestor() ? { p_todos: true } : (typeof viewAs !== "undefined" && viewAs.active && viewAs.userId ? { p_consultor: viewAs.userId } : {});
     const { data, error } = await supabase.rpc("get_minhas_comissoes", args);
     carregando = false;
     if (error) { console.error("Minhas comissões:", error); erro = true; dados = null; }
@@ -85,8 +87,11 @@
     const lista = todas.filter(l =>
       (!filtro.status || l.sit.key === filtro.status) &&
       (!filtro.tipo || l.tipo === filtro.tipo) &&
+      (!filtro.consultor || l.consultor_id === filtro.consultor) &&
       (!q || String(l.aluno || "").toLowerCase().includes(q)));
 
+    const gestor = modoGestor();
+    const consultores = gestor ? Array.from(new Map(todas.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
     const card = (rot, val, sub, cls) => `<div class="stat-card"><span class="stat-label">${rot}</span><span class="stat-value ${cls || ""}">${val}</span>${sub ? `<span class="muted-note">${sub}</span>` : ""}</div>`;
     const linhaHtml = l => {
       const tipo = l.tipo === "acomodacao" ? `Acomodação${l.descricao ? ": " + esc(l.descricao) : ""}` : "Curso";
@@ -97,6 +102,7 @@
       const calc = l.comissao == null ? "—" : money(l.comissao);
       return `<tr>
         <td class="cell-muted">${dmy(new Date(l.data))}</td>
+        ${modoGestor() ? `<td class="cell-primary">${esc(l.consultor || "Sem consultor")}</td>` : ""}
         <td class="cell-primary">${typeof leadLink === "function" ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno)}</td>
         <td class="cell-muted">${tipo}</td>
         <td class="cell-muted">${money(l.valor)}</td>
@@ -118,6 +124,7 @@
       <div class="card">
         <div class="mc-filtros">
           <input type="search" id="mc-q" placeholder="Buscar cliente…" value="${esc(filtro.q)}">
+          ${gestor ? `<select id="mc-consultor"><option value="">Todos os consultores</option>${consultores.map(([id, n]) => `<option value="${esc(id)}" ${filtro.consultor === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
           <select id="mc-status">
             <option value="">Todas as situações</option>
             ${[["liberada", "Liberada"], ["prevista", "Prevista"], ["retida", "Retida"], ["calculo", "Em cálculo"], ["paga", "Paga"]].map(([v, r]) => `<option value="${v}" ${filtro.status === v ? "selected" : ""}>${r}</option>`).join("")}
@@ -131,9 +138,9 @@
           <button type="button" class="btn btn-ghost btn-sm" id="mc-export">Exportar planilha (CSV)</button>
         </div>
         <div class="table-wrap"><table class="data-table" id="mc-table">
-          <thead><tr><th>Data da venda</th><th>Cliente</th><th>Tipo</th><th>Valor da venda</th><th>%</th><th>Minha comissão</th><th>Cliente já pagou</th><th>Situação</th><th>Quando recebo</th></tr></thead>
+          <thead><tr><th>Data da venda</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Tipo</th><th>Valor da venda</th><th>%</th><th>Minha comissão</th><th>Cliente já pagou</th><th>Situação</th><th>Quando recebo</th></tr></thead>
           <tbody>${lista.map(linhaHtml).join("")}</tbody>
-          <tfoot><tr><td colspan="5" class="cell-muted">${lista.length} linha(s) filtrada(s)</td><td class="cell-primary">${money(soma(lista))}</td><td colspan="3"></td></tr></tfoot>
+          <tfoot><tr><td colspan="${gestor ? 6 : 5}" class="cell-muted">${lista.length} linha(s) filtrada(s)</td><td class="cell-primary">${money(soma(lista))}</td><td colspan="3"></td></tr></tfoot>
         </table></div>
         ${lista.length === 0 ? '<p class="empty-state" style="padding:18px;">Nenhuma comissão encontrada.</p>' : ""}
       </div>`;
@@ -144,8 +151,8 @@
     const root = document.getElementById("mc-root");
     const lista = (root && root._lista) || [];
     const campo = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-    const rows = [["Data da venda", "Cliente", "Tipo", "Valor da venda", "%", "Minha comissão", "Cliente já pagou", "Situação", "Observação"]]
-      .concat(lista.map(l => [dmy(new Date(l.data)), l.aluno, l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.comissao == null ? "" : l.comissao, l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
+    const rows = [["Data da venda", "Consultor", "Cliente", "Tipo", "Valor da venda", "%", "Minha comissão", "Cliente já pagou", "Situação", "Observação"]]
+      .concat(lista.map(l => [dmy(new Date(l.data)), l.consultor || "Sem consultor", l.aluno, l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.comissao == null ? "" : l.comissao, l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
     const csv = "﻿" + rows.map(r => r.map(campo).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -159,9 +166,16 @@
   document.addEventListener("change", e => {
     if (!e.target) return;
     if (e.target.id === "mc-status") { filtro.status = e.target.value; desenhar(); }
+    if (e.target.id === "mc-consultor") { filtro.consultor = e.target.value; desenhar(); }
     if (e.target.id === "mc-tipo") { filtro.tipo = e.target.value; desenhar(); }
   });
   document.addEventListener("click", e => { if (e.target && e.target.id === "mc-export") exportar(); });
 
-  window.renderMinhasComissoes = function () { desenhar(); carregar(); };
+  window.renderMinhasComissoes = function () {
+    if (modoGestor()) {
+      const t = document.getElementById("view-title"); if (t) t.textContent = "Comissões por consultor";
+      const n = document.querySelector('.nav-item[data-view="mincomissoes"] span:last-child'); if (n) n.textContent = "Comissões por consultor";
+    }
+    desenhar(); carregar();
+  };
 })();

@@ -1,16 +1,18 @@
 -- MIGRAÇÃO 151 (+ enviado_escola: libera só com 500 € pagos pelo aluno E valor enviado à escola) — Tela "Minhas comissões" do consultor.
 -- get_minhas_comissoes(): devolve só as linhas do próprio consultor (ou, para quem tem o módulo Financeiro,
 -- as de p_consultor). Não expõe custo, lucro, Net, divisão com sócios nem comissão de outros.
-create or replace function public.get_minhas_comissoes(p_consultor uuid default null)
+drop function if exists public.get_minhas_comissoes(uuid);
+create or replace function public.get_minhas_comissoes(p_consultor uuid default null, p_todos boolean default false)
 returns jsonb
 language plpgsql stable security definer set search_path = public
 as $$
 declare
   v uuid := coalesce(p_consultor, auth.uid());
   v_min numeric;
+  v_priv boolean := (has_module_access('financeiro') or is_socio());
 begin
   if auth.uid() is null then raise exception 'não autenticado' using errcode = '28000'; end if;
-  if v <> auth.uid() and not has_module_access('financeiro') then
+  if (v <> auth.uid() or coalesce(p_todos, false)) and not v_priv then
     raise exception 'sem permissão' using errcode = '42501';
   end if;
   select release_min_paid into v_min from commission_settings where id = 1;
@@ -20,7 +22,7 @@ begin
     select jsonb_agg(l.x order by l.x->>'data' desc) from (
       -- comissão do curso
       select jsonb_build_object(
-        'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
+        'consultor_id',c.consultor_id,'consultor',(select name from profiles where id=c.consultor_id),'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,c.created_at),'valor',c.deal_value,'pct',c.percentage,'comissao',c.amount,
         'status',case when c.status='Pago' then 'Pago' else 'Pendente' end,'pago_em',c.paid_at,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas,
@@ -29,23 +31,23 @@ begin
       left join deals d on d.id = c.deal_id
       left join lateral (select coalesce(sum(r.amount) filter (where r.paid),0) pago, count(*) total, count(*) filter (where r.paid) pagas
                          from receivables r where r.deal_id = c.deal_id) rp on true
-      where c.consultor_id = v
+      where (coalesce(p_todos,false) or c.consultor_id = v)
       union all
       -- vendas ganhas ainda sem comissão calculada
       select jsonb_build_object(
-        'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
+        'consultor_id',d.consultor_id,'consultor',(select name from profiles where id=d.consultor_id),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,d.created_at),'valor',d.value,'pct',null,'comissao',null,
         'status','Em cálculo','pago_em',null,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas)
       from deals d
       left join lateral (select coalesce(sum(r.amount) filter (where r.paid),0) pago, count(*) total, count(*) filter (where r.paid) pagas
                          from receivables r where r.deal_id = d.id) rp on true
-      where d.consultor_id = v and d.stage = 'ganho'
+      where (coalesce(p_todos,false) or d.consultor_id = v) and d.stage = 'ganho'
         and not exists (select 1 from commissions c where c.deal_id = d.id)
       union all
       -- comissão da acomodação
       select jsonb_build_object(
-        'tipo','acomodacao','id',a.id,'aluno',e.name,'lead_id',e.lead_id,'descricao',a.description,
+        'consultor_id',e.consultor_id,'consultor',(select name from profiles where id=e.consultor_id),'tipo','acomodacao','id',a.id,'aluno',e.name,'lead_id',e.lead_id,'descricao',a.description,
         'data',a.created_at,'valor',a.sold_amount,'pct',a.commission_pct,
         'comissao',round(greatest(0,a.sold_amount-a.cost_amount)*a.commission_pct/100,2),
         'status',case when a.commission_status='Pago' then 'Pago' else 'Pendente' end,'pago_em',a.commission_paid_at,
@@ -59,9 +61,9 @@ begin
         select (dd.value > 0 and rec + 0.005 >= dd.value) quitado, greatest(0, dd.value - rec) falta
         from (select dl.value, (select coalesce(sum(r.amount),0) from receivables r where r.deal_id = dl.id and r.paid) rec
               from deals dl where dl.lead_id = e.lead_id order by dl.created_at limit 1) dd) q on true
-      where e.consultor_id = v
+      where (coalesce(p_todos,false) or e.consultor_id = v)
     ) l
   ), '[]'::jsonb));
 end $$;
-revoke all on function public.get_minhas_comissoes(uuid) from public, anon;
-grant execute on function public.get_minhas_comissoes(uuid) to authenticated;
+revoke all on function public.get_minhas_comissoes(uuid, boolean) from public, anon;
+grant execute on function public.get_minhas_comissoes(uuid, boolean) to authenticated;
