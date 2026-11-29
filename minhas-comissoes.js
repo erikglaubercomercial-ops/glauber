@@ -35,7 +35,11 @@
 
   /* situação de cada linha */
   function situacao(l, min) {
-    if (l.sem_comissao) return { key: "socio", rotulo: "Sem comissão", cls: "", nota: "Sócio: recebe pela divisão do lucro, sem comissão de consultor" };
+    if (l.sem_comissao) {
+      const pc = l.socio_pct != null ? Number(l.socio_pct) : null;
+      return { key: "socio", rotulo: pc ? "Sócio · " + pc + "% do lucro" : "Sócio", cls: "",
+        nota: l.participacao != null ? "Sem comissão de consultor: recebe a parte dele no lucro da venda" : "Sem comissão de consultor. A parte do lucro é definida quando o Net da escola for lançado" };
+    }
     if (l.status === "Pago") return { key: "paga", rotulo: "Paga", cls: "badge-good", nota: l.pago_em ? "em " + dmy(new Date(l.pago_em)) : "" };
     if (l.status === "Em cálculo") return { key: "calculo", rotulo: "Em cálculo", cls: "badge-warn", nota: "Aguardando o financeiro fechar o valor da venda" };
     if (l.tipo === "acomodacao") {
@@ -130,13 +134,13 @@
         <td class="mc-esc">${esc(l.escola || "—")}</td>
         <td>${tipo}</td>
         <td class="mc-num">${money(l.valor)}</td>
-        <td class="mc-num mc-com" title="${l.comissao == null || l.sem_comissao ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${l.sem_comissao ? money(0) : (l.comissao == null ? '<span class="mc-dim" title="O valor é definido quando o Net da escola for lançado pelo financeiro">A definir</span>' : money(l.comissao))}</td>
+        <td class="mc-num mc-com" title="${l.comissao == null || l.sem_comissao ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${l.sem_comissao ? (l.participacao != null ? money(l.participacao) : '<span class="mc-dim" title="A parte do lucro é definida quando o Net da escola for lançado pelo financeiro">A definir</span>') : (l.comissao == null ? '<span class="mc-dim" title="O valor é definido quando o Net da escola for lançado pelo financeiro">A definir</span>' : money(l.comissao))}</td>
         <td>${cli}</td>
         <td><span class="mc-pill k-${l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
     };
     const cont = k => todas.filter(l => l.sit.key === k).length;
-    const chips = [["", "Todas", todas.length], ["liberada", "Liberada", cont("liberada")], ["prevista", "Prevista", cont("prevista")], ["retida", "Retida", cont("retida")], ["calculo", "Em cálculo", cont("calculo")], ["paga", "Paga", cont("paga")], ["socio", "Sem comissão", cont("socio")]]
+    const chips = [["", "Todas", todas.length], ["liberada", "Liberada", cont("liberada")], ["prevista", "Prevista", cont("prevista")], ["retida", "Retida", cont("retida")], ["calculo", "Em cálculo", cont("calculo")], ["paga", "Paga", cont("paga")], ["socio", "Sócio", cont("socio")]]
       .map(([v, r, n]) => `<button type="button" class="mc-chip ${filtro.status === v ? "on" : ""}" data-mc-status="${v}">${r}<span>${n}</span></button>`).join("");
     root.innerHTML = `
       <div class="mc-cards">
@@ -183,7 +187,7 @@
     const lista = (root && root._lista) || [];
     const campo = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
     const rows = [["Data da venda", "Consultor", "Cliente", "Escola", "Tipo", "Valor da venda", "%", "Minha comissão", "Cliente já pagou", "Situação", "Observação"]]
-      .concat(lista.map(l => [dmy(new Date(l.data)), l.consultor || "Sem consultor", l.aluno, l.escola || "", l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.sem_comissao ? 0 : (l.comissao == null ? "" : l.comissao), l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
+      .concat(lista.map(l => [dmy(new Date(l.data)), l.consultor || "Sem consultor", l.aluno, l.escola || "", l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.sem_comissao ? (l.participacao != null ? l.participacao : "") : (l.comissao == null ? "" : l.comissao), l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
     const csv = "﻿" + rows.map(r => r.map(campo).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

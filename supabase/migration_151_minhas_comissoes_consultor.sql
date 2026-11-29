@@ -1,7 +1,12 @@
+-- (inclui 'participacao' = parte do sócio na divisão do lucro: profiles.socio_pct, Caio 30% / Erik 40%)
 -- MIGRAÇÃO 151 (+ enviado_escola: libera só com 500 € pagos pelo aluno E valor enviado à escola) — Tela "Minhas comissões" do consultor.
 -- get_minhas_comissoes(): devolve só as linhas do próprio consultor (ou, para quem tem o módulo Financeiro,
 -- as de p_consultor). Não expõe custo, lucro, Net, divisão com sócios nem comissão de outros.
 drop function if exists public.get_minhas_comissoes(uuid);
+alter table public.profiles add column if not exists socio_pct numeric(5,2);
+update public.profiles set socio_pct = 40 where id in ('b359d92f-6a3a-4093-b22c-6e13b980f5eb', '63313456-b0e4-4890-9030-787d31ec0482');  -- Erik
+update public.profiles set socio_pct = 30 where id = 'a4e04d5c-e1e1-4127-99ff-b518b6cae638';  -- Caio
+
 create or replace function public.get_minhas_comissoes(p_consultor uuid default null, p_todos boolean default false)
 returns jsonb
 language plpgsql stable security definer set search_path = public
@@ -22,25 +27,27 @@ begin
     select jsonb_agg(l.x order by l.x->>'data' desc) from (
       -- comissão do curso
       select jsonb_build_object(
-        'consultor_id',c.consultor_id,'consultor',(select name from profiles where id=c.consultor_id),'sem_comissao',(coalesce(d.closed_at,c.created_at) >= timestamptz '2026-11-01 00:00:00-03' and coalesce((select sem_comissao_consultor from profiles where id=c.consultor_id),false)),'escola',(select en.school from enrollments en where en.lead_id=d.lead_id order by en.created_at limit 1),'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
+        'consultor_id',c.consultor_id,'consultor',(select name from profiles where id=c.consultor_id),'sem_comissao',(coalesce(d.closed_at,c.created_at) >= timestamptz '2026-11-01 00:00:00-03' and coalesce((select sem_comissao_consultor from profiles where id=c.consultor_id),false)),'socio_pct',(select socio_pct from profiles where id=c.consultor_id),'participacao',case when ss.net_course is not null and (coalesce(d.closed_at,c.created_at) >= timestamptz '2026-11-01 00:00:00-03' and coalesce((select sem_comissao_consultor from profiles where id=c.consultor_id),false)) then round(greatest(coalesce(ss.peregrinos_net,0)+coalesce(ss.sobra_amount,0),0)*coalesce((select socio_pct from profiles where id=c.consultor_id),0)/100,2) end,'escola',(select en.school from enrollments en where en.lead_id=d.lead_id order by en.created_at limit 1),'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,c.created_at),'valor',c.deal_value,'pct',c.percentage,'comissao',c.amount,
         'status',case when c.status='Pago' then 'Pago' else 'Pendente' end,'pago_em',c.paid_at,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas,
         'enviado_escola',coalesce((select sum(st.amount) from school_transfers st join enrollments en on en.id=st.enrollment_id where en.lead_id=d.lead_id),0)) x
       from commissions c
       left join deals d on d.id = c.deal_id
+      left join sale_splits ss on ss.deal_id = c.deal_id
       left join lateral (select coalesce(sum(r.amount) filter (where r.paid),0) pago, count(*) total, count(*) filter (where r.paid) pagas
                          from receivables r where r.deal_id = c.deal_id) rp on true
       where (coalesce(p_todos,false) or c.consultor_id = v)
       union all
       -- vendas ganhas ainda sem comissão calculada
       select jsonb_build_object(
-        'consultor_id',coalesce(d.consultor_id,ld.consultor_id),'consultor',(select name from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),'sem_comissao',(coalesce(d.closed_at,d.created_at) >= timestamptz '2026-11-01 00:00:00-03' and coalesce((select sem_comissao_consultor from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),false)),'escola',(select en.school from enrollments en where en.lead_id=d.lead_id order by en.created_at limit 1),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
+        'consultor_id',coalesce(d.consultor_id,ld.consultor_id),'consultor',(select name from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),'sem_comissao',(coalesce(d.closed_at,d.created_at) >= timestamptz '2026-11-01 00:00:00-03' and coalesce((select sem_comissao_consultor from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),false)),'socio_pct',(select socio_pct from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),'participacao',case when ss.net_course is not null and (coalesce(d.closed_at,d.created_at) >= timestamptz '2026-11-01 00:00:00-03' and coalesce((select sem_comissao_consultor from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),false)) then round(greatest(coalesce(ss.peregrinos_net,0)+coalesce(ss.sobra_amount,0),0)*coalesce((select socio_pct from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),0)/100,2) end,'escola',(select en.school from enrollments en where en.lead_id=d.lead_id order by en.created_at limit 1),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,d.created_at),'valor',d.value,'pct',null,'comissao',null,
         'status','Em cálculo','pago_em',null,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas)
       from deals d
       left join leads ld on ld.id = d.lead_id  -- o consultor do negócio pode estar vazio: vale o do lead
+      left join sale_splits ss on ss.deal_id = d.id
       left join lateral (select coalesce(sum(r.amount) filter (where r.paid),0) pago, count(*) total, count(*) filter (where r.paid) pagas
                          from receivables r where r.deal_id = d.id) rp on true
       where (coalesce(p_todos,false) or coalesce(d.consultor_id,ld.consultor_id) = v) and d.stage = 'ganho'
