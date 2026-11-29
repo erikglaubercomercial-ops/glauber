@@ -5996,6 +5996,7 @@ function initFinanceiroSubtabs() {
       document.getElementById("subview-fin-adspend").classList.toggle("active", target === "adspend");
       document.getElementById("subview-fin-metrics").classList.toggle("active", target === "metrics");
       if (target === "metrics") renderMetrics();
+      if (target === "schooltransfers") renderSchoolTransfers();   /* o Net pode ter mudado na Partilha */
       if (target === "dashboard" && typeof renderFinDashboard === "function") renderFinDashboard();
     });
   });
@@ -7931,6 +7932,29 @@ function populateTransferSchoolOptions() {
   sel.innerHTML = `<option value="">Escola (todas)</option>` + schools.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
   sel.value = schools.includes(current) ? current : "";
 }
+/* situação do aluno com a escola: Net da partilha (o que a Peregrinos deve à escola) menos a soma dos envios.
+   Sempre conta TODOS os envios do aluno, não só os que estão na lista filtrada. */
+function schoolLeadKey(enrollmentId) {
+  const e = enrollments.find(x => x.id === enrollmentId);
+  return e && e.leadId ? e.leadId : "enr:" + enrollmentId;
+}
+function schoolNetOfLead(leadId) {
+  if (!leadId) return null;
+  const sps = deals.filter(d => d.leadId === leadId).map(d => saleSplits.find(s => s.dealId === d.id)).filter(Boolean);
+  if (!sps.length || sps.some(s => s.netCourse == null)) return null;
+  return round2(sps.reduce((s, p) => s + p.netCourse, 0));
+}
+/* net === null → Net ainda não informado; cum = soma enviada até este ponto */
+function schoolSituacaoHtml(net, cum) {
+  if (net == null) {
+    return `<span title="Net da escola ainda não informado (Financeiro › Partilha por venda)">Net não informado</span><div>Enviado até aqui: ${currency(cum)}</div>`;
+  }
+  const falta = round2(net - cum);
+  const linha = `<div>${currency(cum)} de ${currency(net)}</div>`;
+  if (Math.abs(falta) < 0.005) return `<span class="badge badge-good">Escola quitada</span>${linha}`;
+  if (falta < 0) return `<span class="badge badge-warn" title="A soma enviada passou do Net da escola. Confira se algum envio foi lançado em duplicidade.">Enviado a mais ${currency(-falta)}</span>${linha}`;
+  return `<b>Falta enviar ${currency(falta)}</b>${linha}`;
+}
 function renderSchoolTransfers() {
   const enrById = id => enrollments.find(e => e.id === id);
   populateTransferSchoolOptions();
@@ -7958,14 +7982,20 @@ function renderSchoolTransfers() {
   document.getElementById("fin-transfers-total").textContent = sorted.length
     ? `${t("fin.transfersTotal")}: ${currency(grand)} · ${byStudent.size} ${t("fin.transfersStudents")}` : "";
 
+  /* soma acumulada por aluno, do envio mais antigo ao mais novo: cada linha mostra como o aluno ficou depois dela */
+  const running = new Map(), after = new Map();
+  schoolTransfers.slice().sort((a, b) => String(a.sentAt).localeCompare(String(b.sentAt)) || a.createdAt - b.createdAt).forEach(x => {
+    const k = schoolLeadKey(x.enrollmentId);
+    const c = round2((running.get(k) || 0) + (Number(x.amount) || 0));
+    running.set(k, c); after.set(x.id, c);
+  });
+
   /* uma tabela só, uma linha por envio (o mais recente primeiro) */
   const tbody = document.getElementById("fin-transfers-tbody");
   tbody.innerHTML = "";
   sorted.forEach(x => {
     const e = enrById(x.enrollmentId) || {};
-    const sum = byStudent.get(x.enrollmentId);
-    const sumHint = sum && sum.count > 1
-      ? `<div class="cell-muted" title="Soma dos envios deste aluno na lista atual (respeita os filtros)">Total do aluno: ${currency(sum.total)} · ${sum.count} envios</div>` : "";
+    const situacao = schoolSituacaoHtml(schoolNetOfLead(e.leadId), after.get(x.id) || 0);
     const obs = x.notes ? escapeHtml(x.notes) : "";
     const proof = x.filePath ? `<span class="badge badge-good">Comprovante</span>` : "";
     const tr = document.createElement("tr");
@@ -7973,7 +8003,8 @@ function renderSchoolTransfers() {
       <td class="cell-muted">${x.sentAt ? formatDate(x.sentAt) : "—"}</td>
       <td class="cell-primary">${leadLink(e.leadId, e.name || "—")}${e.email ? `<div class="cell-muted">${escapeHtml(e.email)}</div>` : ""}</td>
       <td class="cell-muted">${escapeHtml(e.school || "—")}</td>
-      <td class="cell-primary">${currency(x.amount)}${sumHint}</td>
+      <td class="cell-primary">${currency(x.amount)}</td>
+      <td class="cell-muted transfer-situacao">${situacao}</td>
       <td class="cell-muted">${obs || proof ? `${obs}${obs && proof ? " " : ""}${proof}` : "—"}</td>
       <td class="cell-actions">›</td>`;
     tr.addEventListener("click", () => openTransferModal(x.id));
@@ -8028,6 +8059,49 @@ async function openTransferProof(path) {
   if (win) win.location.href = data.signedUrl; else window.open(data.signedUrl, "_blank", "noopener");
 }
 
+/* aviso no formulário: Net da escola, quanto já foi enviado, quanto falta e o que este envio faz (quita / ainda falta / passa do Net) */
+function transferBalanceUi() {
+  const box = document.getElementById("transfer-balance");
+  const enrId = document.getElementById("transfer-field-enrollment").value;
+  if (!enrId || !enrollments.find(x => x.id === enrId)) { box.style.display = "none"; box.innerHTML = ""; return; }
+  const key = schoolLeadKey(enrId);
+  const editingId = document.getElementById("transfer-id").value;
+  const net = schoolNetOfLead((enrollments.find(x => x.id === enrId) || {}).leadId);
+  const sent = round2(schoolTransfers.filter(st => st.id !== editingId && schoolLeadKey(st.enrollmentId) === key).reduce((s, st) => s + (Number(st.amount) || 0), 0));
+  const amount = round2(parseFloat(document.getElementById("transfer-field-amount").value) || 0);
+  let html;
+  if (net == null) {
+    html = `Net da escola ainda não informado (Financeiro › Partilha por venda). Já enviado: <b>${currency(sent)}</b>.`;
+  } else {
+    const falta = round2(net - sent);
+    html = `Net da escola <b>${currency(net)}</b> · já enviado <b>${currency(sent)}</b> · `;
+    if (falta > 0.005) {
+      html += `falta <b>${currency(falta)}</b> <button type="button" class="btn btn-ghost btn-sm" data-fill="${falta}">Preencher ${currency(falta)}</button>`;
+    } else if (falta < -0.005) {
+      html += `já passou do Net em <b>${currency(-falta)}</b>`;
+    } else {
+      html += `escola já quitada`;
+    }
+    if (amount > 0) {
+      const depois = round2(net - sent - amount);
+      html += `<div class="transfer-balance-next ${depois < -0.005 ? "warn" : depois < 0.005 ? "good" : ""}">` +
+        (Math.abs(depois) < 0.005 ? "Com este envio a escola fica <b>quitada</b>."
+          : depois > 0 ? `Com este envio ainda faltam <b>${currency(depois)}</b>.`
+          : `Com este envio passa <b>${currency(-depois)}</b> do Net. Confira se não é um lançamento repetido.`) + `</div>`;
+    }
+  }
+  box.innerHTML = html;
+  box.style.display = "";
+}
+document.getElementById("transfer-field-enrollment").addEventListener("change", transferBalanceUi);
+document.getElementById("transfer-field-amount").addEventListener("input", transferBalanceUi);
+document.getElementById("transfer-balance").addEventListener("click", e => {
+  const b = e.target.closest("[data-fill]");
+  if (!b) return;
+  document.getElementById("transfer-field-amount").value = b.dataset.fill;
+  transferBalanceUi();
+});
+
 function openTransferModal(id, enrollmentId) {
   transferForm.reset();
   transferProofFile = null;
@@ -8044,6 +8118,7 @@ function openTransferModal(id, enrollmentId) {
   document.getElementById("transfer-field-notes").value = x ? (x.notes || "") : "";
   transferProofShow(x && x.filePath ? (x.fileName || "Comprovante anexado") : null, x ? x.filePath : null);
   transferBtnDelete.style.display = x ? "inline-block" : "none";
+  transferBalanceUi();
   transferModalBackdrop.classList.add("open");
 }
 function closeTransferModal() { transferModalBackdrop.classList.remove("open"); }

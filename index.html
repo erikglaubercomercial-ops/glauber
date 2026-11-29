@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PEREGRINOS</title>
-<link rel="stylesheet" href="style.css?v=1795915024">
+<link rel="stylesheet" href="style.css?v=1795949475">
 <script src="email-validator.js?v=1795950005" defer></script>
 <link rel="stylesheet" href="bio.css?v=1794442137">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -1184,7 +1184,7 @@
               <button type="button" class="btn btn-ghost btn-sm" id="fin-transfers-clear">Limpar filtros</button>
             </div>
             <table class="data-table">
-              <thead><tr><th data-i18n="common.date">Data</th><th data-i18n="common.client">Cliente</th><th data-i18n="enr.school">Escola</th><th data-i18n="fin.transfersSent">Enviado à escola</th><th data-i18n="common.notes">Notas</th><th></th></tr></thead>
+              <thead><tr><th data-i18n="common.date">Data</th><th data-i18n="common.client">Cliente</th><th data-i18n="enr.school">Escola</th><th data-i18n="fin.transfersSent">Enviado à escola</th><th title="Como o aluno fica com a escola depois deste envio: soma enviada até aqui comparada com o Net da escola (Financeiro › Partilha por venda)">Situação com a escola</th><th data-i18n="common.notes">Notas</th><th></th></tr></thead>
               <tbody id="fin-transfers-tbody"></tbody>
             </table>
             <div class="empty-hint" id="fin-transfers-empty" style="display:none;" data-i18n="fin.noTransfers">Nenhum envio para escola registrado ainda.</div>
@@ -2822,6 +2822,7 @@
         <label><span data-i18n="common.client">Cliente</span>
           <select id="transfer-field-enrollment" required></select>
         </label>
+        <div class="transfer-balance" id="transfer-balance" style="display:none;"></div>
         <label><span data-i18n="contracts.valueEur">Valor (€)</span>
           <input type="number" id="transfer-field-amount" min="0.01" step="0.01" placeholder="0,00" required>
         </label>
@@ -3376,7 +3377,7 @@
   <script src="comparativo.js?v=1794442137"></script>
   <script src="contrato-modelo.js?v=1795099897"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1795949036"></script>
+  <script src="script.js?v=1795949475"></script>
   <script src="contratos-proposta.js?v=1794442137"></script>
   <script src="ficha-cliente.js?v=1795950006"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>

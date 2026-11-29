@@ -3962,3 +3962,13 @@ html.pv-modal-open { overflow: hidden; }
 #view-mincomissoes .mc-modo { border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 700; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
 #view-mincomissoes .mc-modo:hover { color: var(--primary); }
 #view-mincomissoes .mc-modo.on { background: var(--primary); color: #fff; }
+
+/* Envios às Escolas: situação com a escola (Net − enviado) */
+.transfer-situacao { font-size: 12px; line-height: 1.5; white-space: nowrap; }
+.transfer-situacao b { color: var(--text); font-weight: 700; }
+.transfer-balance { margin: -2px 0 12px; padding: 9px 12px; border-radius: 10px; background: var(--content-bg); border: 1px solid var(--border); font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+.transfer-balance b { color: var(--text); }
+.transfer-balance .btn { margin-left: 6px; }
+.transfer-balance-next { margin-top: 4px; font-weight: 600; color: var(--text); }
+.transfer-balance-next.good { color: var(--good); }
+.transfer-balance-next.warn { color: var(--warn); }
