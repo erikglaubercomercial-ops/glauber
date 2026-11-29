@@ -171,7 +171,7 @@
         <td class="mc-esc">${esc(l.escola || "—")}</td>
         <td>${tipo}</td>
         <td class="mc-num">${money(l.valor)}</td>
-        <td class="mc-num mc-com" title="${l.comissao == null || l.sem_comissao ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${l.sem_comissao ? (l.participacao != null ? money(l.participacao) : '<span class="mc-dim" title="A parte do lucro é definida quando o Net da escola for lançado pelo financeiro">A definir</span>') : (l.comissao == null ? '<span class="mc-dim" title="O valor é definido quando o Net da escola for lançado pelo financeiro">A definir</span>' : money(l.comissao))}</td>
+        <td class="mc-num mc-com" title="${l.comissao == null || l.sem_comissao ? "" : esc(l.pct + (l.tipo === "acomodacao" ? "% do lucro da acomodação" : "% do ganho do curso (mais o ganho da passagem, se houver)"))}">${l.sem_comissao ? (l.participacao != null ? money(l.participacao) : '<span class="mc-dim" title="A parte do lucro é definida quando o Net da escola for lançado pelo financeiro">A definir</span>') : (l.comissao == null ? '<span class="mc-dim" title="O valor é definido quando o Net da escola for lançado pelo financeiro">A definir</span>' : money(l.comissao))}</td>
         <td>${cli}</td>
         <td><span class="mc-pill k-${l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
