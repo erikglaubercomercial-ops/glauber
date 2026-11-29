@@ -7947,9 +7947,10 @@ function renderSchoolTransfers() {
   empty.style.display = sorted.length === 0 ? "block" : "none";
   empty.textContent = all.length === 0 ? t("fin.noTransfers") : "Nenhum envio encontrado com esses filtros.";
 
+  /* soma por aluno (dentro dos filtros): só aparece na linha quando o aluno tem mais de um envio */
   const byStudent = new Map();
   sorted.forEach(x => {
-    const row = byStudent.get(x.enrollmentId) || { total: 0, count: 0, last: x.sentAt };
+    const row = byStudent.get(x.enrollmentId) || { total: 0, count: 0 };
     row.total += x.amount; row.count += 1;
     byStudent.set(x.enrollmentId, row);
   });
@@ -7957,25 +7958,23 @@ function renderSchoolTransfers() {
   document.getElementById("fin-transfers-total").textContent = sorted.length
     ? `${t("fin.transfersTotal")}: ${currency(grand)} · ${byStudent.size} ${t("fin.transfersStudents")}` : "";
 
-  /* resumo por aluno: o último envio primeiro */
-  document.getElementById("fin-transfers-by-student").innerHTML = [...byStudent.entries()]
-    .sort((a, b) => String(b[1].last).localeCompare(String(a[1].last)) || b[1].total - a[1].total).map(([id, r]) => {
-      const e = enrById(id) || {};
-      return `<tr><td class="cell-primary">${leadLink(e.leadId, e.name || "—")}${e.email ? `<div class="cell-muted">${escapeHtml(e.email)}</div>` : ""}</td><td class="cell-muted">${escapeHtml(e.school || "—")}</td>
-        <td class="cell-primary">${currency(r.total)}</td><td class="cell-muted">${r.count}</td><td class="cell-muted">${r.last ? formatDate(r.last) : "—"}</td></tr>`;
-    }).join("");
-
+  /* uma tabela só, uma linha por envio (o mais recente primeiro) */
   const tbody = document.getElementById("fin-transfers-tbody");
   tbody.innerHTML = "";
   sorted.forEach(x => {
     const e = enrById(x.enrollmentId) || {};
+    const sum = byStudent.get(x.enrollmentId);
+    const sumHint = sum && sum.count > 1
+      ? `<div class="cell-muted" title="Soma dos envios deste aluno na lista atual (respeita os filtros)">Total do aluno: ${currency(sum.total)} · ${sum.count} envios</div>` : "";
+    const obs = x.notes ? escapeHtml(x.notes) : "";
+    const proof = x.filePath ? `<span class="badge badge-good">Comprovante</span>` : "";
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td class="cell-muted">${x.sentAt ? formatDate(x.sentAt) : "—"}</td>
-      <td class="cell-primary">${leadLink(e.leadId, e.name || "—")}</td>
+      <td class="cell-primary">${leadLink(e.leadId, e.name || "—")}${e.email ? `<div class="cell-muted">${escapeHtml(e.email)}</div>` : ""}</td>
       <td class="cell-muted">${escapeHtml(e.school || "—")}</td>
-      <td class="cell-primary">${currency(x.amount)}</td>
-      <td class="cell-muted">${escapeHtml(x.notes || "—")}${x.filePath ? ` <span class="badge badge-good">Comprovante</span>` : ""}</td>
+      <td class="cell-primary">${currency(x.amount)}${sumHint}</td>
+      <td class="cell-muted">${obs || proof ? `${obs}${obs && proof ? " " : ""}${proof}` : "—"}</td>
       <td class="cell-actions">›</td>`;
     tr.addEventListener("click", () => openTransferModal(x.id));
     tbody.appendChild(tr);
