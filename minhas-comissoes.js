@@ -135,6 +135,9 @@
     const agora = new Date();
     const doMes = l => l.sit.key === "paga" && l.pago_em && new Date(l.pago_em).getMonth() === agora.getMonth() && new Date(l.pago_em).getFullYear() === agora.getFullYear();
     const soma = (arr) => Math.round(arr.reduce((a, l) => a + (Number(l.comissao) || 0), 0) * 100) / 100;
+    /* valor que a coluna "Comissão" mostra em cada linha: venda de sócio mostra a parte dele no lucro, as demais a comissão (null = "A definir") */
+    const valorLinha = l => l.sem_comissao ? (l.participacao != null ? Number(l.participacao) : null) : (l.comissao == null ? null : Number(l.comissao));
+    const somaVis = arr => Math.round(arr.reduce((a, l) => a + (valorLinha(l) || 0), 0) * 100) / 100;
     const liberadas = todas.filter(l => l.sit.key === "liberada");
     const previstas = todas.filter(l => l.sit.key === "prevista" || l.sit.key === "retida");
     const recebidoMes = periodoOn ? todas.filter(l => l.sit.key === "paga") : todas.filter(doMes);
@@ -209,7 +212,7 @@
         <div class="mc-scroll"><table class="mc-table" id="mc-table">
           <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th class="r">Valor</th><th class="r">Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
           <tbody>${lista.map(linhaHtml).join("")}</tbody>
-          <tfoot><tr><td colspan="${gestor ? 6 : 5}">${lista.length} linha(s)</td><td class="r mc-com">${money(soma(lista))}</td><td colspan="2"></td></tr></tfoot>
+          <tfoot><tr><td colspan="${gestor ? 6 : 5}">${lista.length} linha(s)${lista.some(l => valorLinha(l) == null) ? " · " + lista.filter(l => valorLinha(l) == null).length + " a definir (fora do total)" : ""}</td><td class="r mc-com">${money(somaVis(lista))}${lista.some(l => l.sem_comissao) && lista.some(l => !l.sem_comissao) ? `<div class="mc-foot-det">comissões ${money(somaVis(lista.filter(l => !l.sem_comissao)))} + sócios ${money(somaVis(lista.filter(l => l.sem_comissao)))}</div>` : ""}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
         ${lista.length === 0 ? '<div class="mc-empty">Nenhuma comissão encontrada com esses filtros.</div>' : ""}
       </div>`;

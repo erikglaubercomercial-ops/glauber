@@ -4047,3 +4047,4 @@ html.pv-modal-open { overflow: hidden; }
 #subview-fin-schooltransfers .st-add { margin-top: 6px; border: 1px dashed var(--primary); background: transparent; color: var(--primary); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 #subview-fin-schooltransfers .st-add:hover { background: var(--cold-bg); }
 @media (max-width: 720px) { #subview-fin-schooltransfers .mc-search { min-width: 100%; } }
+#view-mincomissoes .mc-foot-det { font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; margin-top: 2px; }
