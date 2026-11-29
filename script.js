@@ -21,7 +21,7 @@ function canAccessView(view) {
   if (view === "whatsapp") return ["ADM", "Gerente", "Consultor"].includes(session.role);
   if (view === "usuarios") return session.role === "ADM";
   /* Minhas comissões: planilha de acompanhamento do consultor (só as dele; o banco devolve apenas as linhas dele) */
-  if (view === "mincomissoes") return session.role === "Consultor" || hasModuleAccess(session.role, "financeiro");
+  if (view === "mincomissoes") return session.role === "Consultor" || session.role === "Influencer" || hasModuleAccess(session.role, "financeiro");
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";

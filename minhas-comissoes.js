@@ -7,14 +7,20 @@
 (function () {
   "use strict";
   let dados = null, carregando = false, erro = false;
-  const filtro = { q: "", status: "", tipo: "", consultor: "", vendedor: "", socio: "" };
+  const filtro = { q: "", status: "", tipo: "", consultor: "", vendedor: "", socio: "", influ: "" };
   /* Ganhos de sócio (RPC get_ganhos_socio): a parte do sócio no lucro de TODAS as vendas */
   let ganhos = null;
   let modo = "comissoes";
-  try { modo = localStorage.getItem("mc-modo") === "ganhos" ? "ganhos" : "comissoes"; } catch (e) { /* sem armazenamento */ }
+  try { const m = localStorage.getItem("mc-modo"); modo = m === "ganhos" || m === "influ" ? m : "comissoes"; } catch (e) { /* sem armazenamento */ }
   const temGanhos = () => !!(ganhos && (ganhos.socio_pct != null || (ganhos.socios || []).length > 0));
   /* ADM/Financeiro/Sócio: veem as linhas de todos os consultores (com filtro por consultor), sem precisar trocar a visão */
-  const modoGestor = () => !!(typeof session !== "undefined" && session && session.role !== "Consultor");
+  const modoGestor = () => !!(typeof session !== "undefined" && session && session.role !== "Consultor" && session.role !== "Influencer");
+  /* Influenciador: vê só as comissões da origem dele (RPC get_comissoes_influenciador). Em "Ver como", mostra todas (só leitura). */
+  const ehInf = () => !!(typeof session !== "undefined" && session && session.role === "Influencer");
+  let inf = null;
+  /* "Ver como" uma pessoa: o banco continua sabendo que é o ADM, então a pessoa vista vai como parâmetro */
+  const vistaComo = () => (typeof viewAs !== "undefined" && viewAs.active && viewAs.userId ? viewAs.userId : null);
+  const socioArgs = () => (filtro.socio ? { p_socio: filtro.socio } : (vistaComo() ? { p_socio: vistaComo() } : {}));
 
   const money = v => (typeof currency === "function" ? currency(Number(v) || 0) : "€ " + (Number(v) || 0).toFixed(2));
   const esc = s => (typeof escapeHtml === "function" ? escapeHtml(String(s == null ? "" : s)) : String(s == null ? "" : s));
@@ -70,11 +76,20 @@
   async function carregar() {
     if (carregando) return;
     carregando = true; erro = false;
+    if (ehInf()) {
+      const r = await supabase.rpc("get_comissoes_influenciador", vistaComo() ? { p_user: vistaComo() } : { p_todos: !!(typeof viewAs !== "undefined" && viewAs.active) });
+      carregando = false;
+      if (r.error) { console.error("Comissões do influenciador:", r.error); erro = true; inf = null; } else inf = r.data;
+      desenhar();
+      return;
+    }
     const args = modoGestor() ? { p_todos: true } : (typeof viewAs !== "undefined" && viewAs.active && viewAs.userId ? { p_consultor: viewAs.userId } : {});
-    const [rc, rg] = await Promise.all([
+    const [rc, rg, ri] = await Promise.all([
       supabase.rpc("get_minhas_comissoes", args),
-      supabase.rpc("get_ganhos_socio", filtro.socio ? { p_socio: filtro.socio } : {}),
+      supabase.rpc("get_ganhos_socio", socioArgs()),
+      modoGestor() ? supabase.rpc("get_comissoes_influenciador", { p_todos: true }) : Promise.resolve({ error: true }),
     ]);
+    inf = ri.error ? null : ri.data;
     carregando = false;
     if (rc.error) { console.error("Minhas comissões:", rc.error); erro = true; dados = null; }
     else dados = rc.data;
@@ -83,7 +98,7 @@
     desenhar();
   }
   async function recarregarGanhos() {
-    const rg = await supabase.rpc("get_ganhos_socio", filtro.socio ? { p_socio: filtro.socio } : {});
+    const rg = await supabase.rpc("get_ganhos_socio", socioArgs());
     ganhos = rg.error ? null : rg.data;
     desenhar();
   }
@@ -102,8 +117,10 @@
     const root = document.getElementById("mc-root");
     if (!root) return;
     if (erro) { root.innerHTML = '<p class="muted-note">Não foi possível carregar suas comissões agora. Tente atualizar a página.</p>'; return; }
+    if (ehInf()) { if (!inf) { root.innerHTML = '<p class="muted-note">Carregando…</p>'; return; } desenharInfluenciador(root, false); return; }
     if (!dados) { root.innerHTML = '<p class="muted-note">Carregando…</p>'; return; }
     if (modo === "ganhos" && temGanhos()) { desenharGanhos(root); return; }
+    if (modo === "influ" && modoGestor() && inf) { desenharInfluenciador(root, true); return; }
     const todasSemPeriodo = linhas();
     /* abas de Ano/Mês (mesmo filtro do Financeiro), pela data da venda */
     const periodoOn = typeof finPerActive === "function" && finPerActive("mincom");
@@ -206,9 +223,11 @@
   const SVG_CLOCK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
   function modosHtml() {
-    if (!temGanhos()) return "";
-    const nome = modoGestor() ? "Comissões por consultor" : "Minhas comissões";
-    return `<div class="mc-modos"><button type="button" class="mc-modo ${modo === "comissoes" ? "on" : ""}" data-mc-modo="comissoes">${nome}</button><button type="button" class="mc-modo ${modo === "ganhos" ? "on" : ""}" data-mc-modo="ganhos">Ganhos de sócio</button></div>`;
+    const lista = [["comissoes", modoGestor() ? "Comissões por consultor" : "Minhas comissões"]];
+    if (temGanhos()) lista.push(["ganhos", "Ganhos de sócio"]);
+    if (modoGestor() && inf) lista.push(["influ", "Comissões de influenciadores"]);
+    if (lista.length < 2) return "";
+    return `<div class="mc-modos">${lista.map(([k, r]) => `<button type="button" class="mc-modo ${modo === k ? "on" : ""}" data-mc-modo="${k}">${r}</button>`).join("")}</div>`;
   }
 
   /* sócios para o seletor (ADM/Financeiro/Sócio): um por percentual, preferindo o nome curto (Erik tem dois logins) */
@@ -287,9 +306,101 @@
     root._listaG = filtradas;
   }
 
+  /* ---------- Comissões de influenciador ---------- */
+  function sitInf(l, min) {
+    const total = Number(l.comissao) || 0, pago = Number(l.pago) || 0, resta = Math.max(0, Math.round((total - pago) * 100) / 100);
+    if (l.status === "Pago") return { key: "paga", rotulo: "Paga", resta: 0, nota: l.pago_em ? "em " + dmy(new Date(l.pago_em)) : "" };
+    const aluno = Number(l.cliente_pago) || 0, escola = (Number(l.enviado_escola) || 0) > 0;
+    const parcial = pago > 0.005 ? "Já recebeu " + money(pago) + "; falta " + money(resta) + ". " : "";
+    if (aluno + 0.005 >= min && escola) return { key: pago > 0.005 ? "parcial" : "liberada", rotulo: pago > 0.005 ? "Paga em parte" : "Liberada", resta, nota: parcial + "O restante entra no próximo pagamento" };
+    if (aluno + 0.005 < min) return { key: "prevista", rotulo: "Retida", resta,
+      nota: parcial + "Libera quando o aluno pagar " + money(min) + " (pagou " + money(aluno) + ", faltam " + money(min - aluno) + ")" + (escola ? "" : " e o valor da escola for pago") };
+    return { key: "retida", rotulo: "Retida", resta, nota: parcial + "O aluno já pagou os " + money(min) + ". Falta o valor da escola ser pago" };
+  }
+  function mcCard(cls, ico, rot, val, sub, n) { return `<div class="mc-card ${cls}"><div class="mc-card-top"><span class="mc-ico">${ico}</span><span class="mc-card-label">${rot}</span>${n != null ? `<span class="mc-count">${n}</span>` : ""}</div><div class="mc-card-val">${val}</div><div class="mc-card-sub">${sub || "&nbsp;"}</div></div>`; }
+
+  function desenharInfluenciador(root, todos) {
+    const min = Number(inf.min_pago) || 500;
+    const prox = proximoPagamento(new Date());
+    const all = (inf.linhas || []).map(l => ({ ...l, sit: sitInf(l, min) }));
+    const q = filtro.q.trim().toLowerCase();
+    const base = all.filter(l =>
+      (typeof finPerOk !== "function" || finPerOk("mincom", l.data)) &&
+      (!filtro.influ || l.origem === filtro.influ) &&
+      (!q || String(l.aluno || "").toLowerCase().includes(q)));
+    const lib = base.filter(l => l.sit.key === "liberada" || (l.sit.key === "parcial"));
+    const ret = base.filter(l => l.sit.key === "prevista" || l.sit.key === "retida");
+    const soma = (arr, k) => Math.round(arr.reduce((a, l) => a + (Number(k === "resta" ? l.sit.resta : l[k]) || 0), 0) * 100) / 100;
+    const cnt = ks => base.filter(l => ks.includes(l.sit.key)).length;
+    const chipsDef = [["", "Todas", base.length], ["liberada", "Liberada", cnt(["liberada", "parcial"])], ["retida", "Retida", cnt(["prevista", "retida"])], ["paga", "Paga", cnt(["paga"])]];
+    const casa = l => !filtro.status || (filtro.status === "retida" ? (l.sit.key === "prevista" || l.sit.key === "retida") : filtro.status === "liberada" ? (l.sit.key === "liberada" || l.sit.key === "parcial") : l.sit.key === filtro.status);
+    const lista = base.filter(casa);
+    const origens = Array.from(new Set(all.map(l => l.origem).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    const turnoTxt = t => { const x = typeof classifyTurnoShift === "function" ? classifyTurnoShift(t) : null; return x ? " · " + x.toUpperCase() : ""; };
+    const linha = l => {
+      const pg = Number(l.cliente_pago) || 0, tot = Number(l.valor) || 0;
+      const pc = tot > 0 ? Math.max(0, Math.min(100, Math.round(pg / tot * 100))) : 0;
+      const quando = l.sit.key === "liberada" || l.sit.key === "parcial" ? (l.sit.nota ? l.sit.nota + " · " : "") + "Pagamento em " + dmy(prox) : l.sit.nota;
+      return `<tr>
+        <td class="mc-date">${dmy(new Date(l.data))}</td>
+        ${todos ? `<td class="mc-cli">${esc(l.origem || "—")}</td>` : ""}
+        <td class="mc-cli">${typeof leadLink === "function" && !ehInf() ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno || "—")}</td>
+        <td class="mc-esc">${esc(l.escola || "—")}${turnoTxt(l.turno)}</td>
+        <td class="mc-num">${money(l.comissao)}</td>
+        <td class="mc-num mc-dim">${money(l.pago)}</td>
+        <td class="mc-num mc-com">${money(l.sit.resta)}</td>
+        <td><div class="mc-pg"><div class="mc-pg-top"><b>${money(pg)}</b>${l.parcelas ? `<span>${l.parcelas_pagas}/${l.parcelas} parc.</span>` : ""}</div><div class="mc-bar"><i style="width:${pc}%"></i></div></div></td>
+        <td><span class="mc-pill k-${l.sit.key === "parcial" ? "liberada" : l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
+      </tr>`;
+    };
+    root.innerHTML = `
+      ${modosHtml()}
+      <div class="mc-cards">
+        ${mcCard("c-ok", ICO.ok, "Liberada a receber", money(soma(lib, "resta")), `Próximo pagamento: <b>${dmy(prox)}</b>`, lib.length)}
+        ${mcCard("c-wait", ICO.clock, "Retida", money(soma(ret, "resta")), "Aguardando o aluno ou a escola", ret.length)}
+        ${mcCard("c-month", ICO.cal, "Já recebido", money(soma(base, "pago")), "Pagamentos já feitos a você", base.filter(l => (Number(l.pago) || 0) > 0).length)}
+        ${mcCard("c-total", ICO.wallet, "Total de comissões", money(soma(base, "comissao")), "Das indicações do período", base.length)}
+      </div>
+      <details class="mc-info"><summary>${ICO.info}<span>Como a comissão é liberada e paga</span></summary>
+        <ul>
+          <li><b>Liberação:</b> a comissão libera quando o aluno indicado já pagou <b>${money(min)}</b> <u>e</u> o valor da escola foi pago. Se um dos dois faltar, ela fica retida, e a coluna Situação mostra o motivo.</li>
+          <li><b>Pagamento:</b> quinzenal, no dia <b>15</b> e no <b>último dia útil</b> do mês.</li>
+          <li><b>Valor:</b> definido pela sua origem (valor fixo por turno AM/PM ou percentual da venda).</li>
+        </ul>
+      </details>
+      <div class="mc-panel">
+        <div class="mc-tools">
+          <label class="mc-search">${ICO.search}<input type="search" id="mc-q" placeholder="Buscar aluno…" value="${esc(filtro.q)}"></label>
+          ${todos ? `<select id="mc-influ" class="mc-sel"><option value="">Todos os influenciadores</option>${origens.map(o => `<option value="${esc(o)}" ${filtro.influ === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>` : ""}
+          <span class="mc-grow"></span>
+          <button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
+        </div>
+        <div class="mc-per" data-fin-per="mincom"></div>
+        <div class="mc-chips">${chipsDef.map(([v, r, n]) => `<button type="button" class="mc-chip ${filtro.status === v ? "on" : ""}" data-mc-status="${v}">${r}<span>${n}</span></button>`).join("")}</div>
+        <div class="mc-scroll"><table class="mc-table" id="mc-table">
+          <thead><tr><th>Data</th>${todos ? "<th>Influenciador</th>" : ""}<th>Aluno</th><th>Escola</th><th class="r">Comissão</th><th class="r">Já recebido</th><th class="r">A receber</th><th>Aluno pagou</th><th>Situação</th></tr></thead>
+          <tbody>${lista.map(linha).join("")}</tbody>
+          <tfoot><tr><td colspan="${todos ? 4 : 3}">${lista.length} linha(s)</td><td class="r">${money(soma(lista, "comissao"))}</td><td class="r">${money(soma(lista, "pago"))}</td><td class="r mc-com">${money(soma(lista, "resta"))}</td><td colspan="2"></td></tr></tfoot>
+        </table></div>
+        ${lista.length === 0 ? '<div class="mc-empty">' + (all.length === 0 ? "Ainda não há comissões para você. Elas aparecem aqui quando um aluno indicado por você fecha a matrícula." : "Nenhuma comissão encontrada com esses filtros.") + "</div>" : ""}
+      </div>`;
+    if (typeof finPerMount === "function") finPerMount("mincom", all.map(l => l.data));
+    root._listaI = lista;
+  }
+
   function exportar() {
     const root = document.getElementById("mc-root");
     const campo = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+    if ((ehInf() || (modo === "influ" && modoGestor())) && root && root._listaI) {
+      const rowsI = [["Data", "Influenciador", "Aluno", "Escola", "Comissão", "Já recebido", "A receber", "Aluno já pagou", "Situação", "Observação"]]
+        .concat(root._listaI.map(l => [dmy(new Date(l.data)), l.origem || "", l.aluno || "", l.escola || "", l.comissao, l.pago, l.sit.resta, l.cliente_pago, l.sit.rotulo, l.sit.nota]));
+      const csvI = "\ufeff" + rowsI.map(r => r.map(campo).join(";")).join("\r\n");
+      const aI = document.createElement("a");
+      aI.href = URL.createObjectURL(new Blob([csvI], { type: "text/csv;charset=utf-8" }));
+      aI.download = "comissoes-influenciador.csv";
+      document.body.appendChild(aI); aI.click(); aI.remove();
+      return;
+    }
     if (modo === "ganhos" && temGanhos()) {
       const g = (root && root._listaG) || [];
       const rowsG = [["Data da venda", "Cliente", "Escola", "Vendedor", "Valor da venda", "Lucro da venda", "Minha parte (" + (Number(ganhos.socio_pct) || 0) + "%)", "Situação"]]
@@ -319,6 +430,7 @@
     if (e.target.id === "mc-consultor") { filtro.consultor = e.target.value; desenhar(); }
     if (e.target.id === "mc-tipo") { filtro.tipo = e.target.value; desenhar(); }
     if (e.target.id === "mc-vendedor") { filtro.vendedor = e.target.value; desenhar(); }
+    if (e.target.id === "mc-influ") { filtro.influ = e.target.value; desenhar(); }
     if (e.target.id === "mc-socio") { filtro.socio = e.target.value; recarregarGanhos(); }
   });
   document.addEventListener("click", e => {
@@ -327,7 +439,7 @@
     if (t.closest("#mc-export")) { exportar(); return; }
     const md = t.closest("[data-mc-modo]");
     if (md) {
-      modo = md.getAttribute("data-mc-modo") === "ganhos" ? "ganhos" : "comissoes";
+      const mv = md.getAttribute("data-mc-modo"); modo = mv === "ganhos" || mv === "influ" ? mv : "comissoes";
       try { localStorage.setItem("mc-modo", modo); } catch (err) { /* sem armazenamento */ }
       desenhar();
       return;

@@ -107,6 +107,8 @@ function viewAsOpenMenu() {
   viewAsCloseMenu();
   const btn = document.getElementById("btn-view-as");
   const consultores = users.filter(u => u.role === "Consultor" && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const gerentes = users.filter(u => u.role === "Gerente" && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const influs = users.filter(u => u.role === "Influencer" && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
   const cur = viewAs.active ? viewAs : null;
   const row = (attrs, html, on) => `<button type="button" class="va-item${on ? " on" : ""}" ${attrs}>${html}</button>`;
   const menu = document.createElement("div");
@@ -117,6 +119,8 @@ function viewAsOpenMenu() {
     ${row('data-va="exit"', "<b>ADM</b><small>minha visão completa</small>", !cur)}
     <div class="va-sep">Consultor</div>
     ${consultores.length ? consultores.map(u => row(`data-va="consultor" data-id="${u.id}"`, `<b>${escapeHtml(u.name)}</b><small>vê só os leads dele</small>`, cur && cur.userId === u.id)).join("") : '<div class="va-empty">Nenhum consultor ativo.</div>'}
+    ${gerentes.length ? `<div class="va-sep">Gerentes e sócios</div>${gerentes.map(u => row(`data-va="person" data-role="Gerente" data-id="${u.id}"`, `<b>${escapeHtml(u.name)}</b><small>${u.secondary_role === "Sócio" ? "gerente e sócio · vê tudo, só leitura" : "gerente"}</small>`, cur && cur.userId === u.id)).join("")}` : ""}
+    ${influs.length ? `<div class="va-sep">Influenciadores</div>${influs.map(u => row(`data-va="person" data-role="Influencer" data-id="${u.id}"`, `<b>${escapeHtml(u.name)}</b><small>vê só as comissões e os leads dele</small>`, cur && cur.userId === u.id)).join("")}` : ""}
     <div class="va-sep">Outras funções</div>
     ${VA_ROLES.map(r => row(`data-va="role" data-role="${r}"`, `<b>${r}</b><small>menus e telas liberados para a função</small>`, cur && !cur.userId && cur.role === r)).join("")}
     <div class="va-note">Só para olhar: nada é salvo enquanto a visão estiver trocada.</div>`;
@@ -129,6 +133,7 @@ function viewAsOpenMenu() {
     if (!b) return;
     if (b.dataset.va === "exit") viewAsExit();
     else if (b.dataset.va === "consultor") viewAsEnter({ role: "Consultor", userId: b.dataset.id });
+    else if (b.dataset.va === "person") viewAsEnter({ role: b.dataset.role, userId: b.dataset.id });
     else if (b.dataset.va === "role") viewAsEnter({ role: b.dataset.role, userId: null });
   });
 }
