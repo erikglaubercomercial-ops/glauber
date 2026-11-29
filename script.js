@@ -7345,6 +7345,12 @@ function splitSameAsSaved(field, sp, raw) {
   if (orig == null) return field === "custo" && typed === sp.courseGross;
   return Math.abs(typed - orig) < 0.005;
 }
+/* escola da venda: vem da matrícula do lead (a mais antiga) */
+function splitEscola(deal) {
+  if (!deal || !deal.leadId) return "";
+  const e = enrollments.filter(x => x.leadId === deal.leadId && x.school).sort((a, b) => a.createdAt - b.createdAt)[0];
+  return e ? e.school : "";
+}
 function splitUpdateBar() {
   const n = splitPending.size;
   const save = document.getElementById("fin-splits-save"), discard = document.getElementById("fin-splits-discard");
@@ -7382,7 +7388,7 @@ function renderSaleSplits() {
       return `<td class="${sep ? "split-sep" : ""}"><input type="text" inputmode="decimal" autocomplete="off" class="split-in ${cls}" data-deal="${sp.dealId}" data-field="${field}" value="${escapeHtml(shown)}" ${hide ? 'placeholder="pendente"' : ""} aria-label="${escapeHtml(SPLIT_LABELS[field])}" title="${title}">${sub || ""}</td>`;
     };
     return `<tr>
-      <td class="cell-primary">${leadLink(deal && deal.leadId, deal ? deal.name : "—")}<span class="split-sub">Venda total ${currency(sp.courseTotal)}</span></td>
+      <td class="cell-primary">${leadLink(deal && deal.leadId, deal ? deal.name : "—")}${splitEscola(deal) ? `<span class="split-sub split-escola">${escapeHtml(splitEscola(deal))}</span>` : ""}<span class="split-sub">Venda total ${currency(sp.courseTotal)}</span></td>
       <td class="split-sep"><input type="text" inputmode="decimal" autocomplete="off" class="split-in ${sp.custoCurso == null && !splitPending.has(splitKey(sp.dealId, "custo")) ? "split-in-auto" : ""} ${dirty("custo")}" data-deal="${sp.dealId}" data-field="custo" value="${escapeHtml(val("custo", splitMoney(sp.custoCurso == null ? sp.courseGross : sp.custoCurso)))}" aria-label="Custo do curso (Gross)" title="${sp.custoCurso == null ? "Gross da invoice da escola. Em branco, vale o valor vendido. Se o Gross for menor (promoção que não foi repassada ao cliente), digite-o: a diferença aparece como sobra do curso." : "Gross da invoice da escola. Apague para voltar a valer o valor vendido."}"></td>
       ${calc("course_gross", false)}
       <td><input type="text" inputmode="decimal" autocomplete="off" class="split-in ${wrong ? "split-net-warn" : ""} ${dirty("net")}" data-deal="${sp.dealId}" data-field="net" value="${escapeHtml(val("net", pendente ? "" : splitMoney(sp.netCourse)))}" placeholder="digite" aria-label="Net da escola" ${wrong ? `title="Confira: o custo do curso é ${currency(splitBase(sp))}"` : ""}></td>
