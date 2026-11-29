@@ -179,15 +179,30 @@
     const cont = k => todas.filter(l => l.sit.key === k).length;
     const chips = [["", "Todas", todas.length], ["liberada", "Liberada", cont("liberada")], ["prevista", "Prevista", cont("prevista")], ["retida", "Retida", cont("retida")], ["calculo", "Em cálculo", cont("calculo")], ["paga", "Paga", cont("paga")], ["socio", "Sócio", cont("socio")]]
       .map(([v, r, n]) => `<button type="button" class="mc-chip ${filtro.status === v ? "on" : ""}" data-mc-status="${v}">${r}<span>${n}</span></button>`).join("");
+    /* vendas de sócio (Erik, Caio) não têm comissão de consultor: o valor deles é a parte no lucro. Entram no topo para o número seguir o consultor escolhido */
+    const socRows = todas.filter(l => l.sem_comissao);
+    const consRows = todas.filter(l => !l.sem_comissao);
+    const socCalc = socRows.filter(l => l.participacao != null);
+    const socAguardaNet = socRows.length - socCalc.length;
+    const somaSocio = Math.round(socCalc.reduce((a, l) => a + (Number(l.participacao) || 0), 0) * 100) / 100;
+    let cardsHtml;
+    if (socRows.length && !consRows.length) {
+      /* só vendas de sócio na seleção (ex.: consultor = Caio ou Erik) */
+      const vendido = Math.round(socRows.reduce((a, l) => a + (Number(l.valor) || 0), 0) * 100) / 100;
+      cardsHtml = card("c-ok", ICO.ok, "Participação no lucro", money(somaSocio), "Parte do sócio nas vendas já calculadas", socCalc.length)
+        + card("c-wait", ICO.clock, "Aguardando Net", String(socAguardaNet), "Entram assim que o Net da escola for lançado")
+        + card("c-month", ICO.cal, periodoOn ? "Vendas do período" : "Vendas", money(vendido), "Valor total vendido", socRows.length);
+    } else {
+      cardsHtml = card("c-ok", ICO.ok, "Liberada a receber", money(soma(liberadas)), `Próximo pagamento: <b>${dmy(prox)}</b>`, liberadas.length)
+        + card("c-wait", ICO.clock, "Prevista / retida", money(soma(previstas)), "Depende do cliente ou da escola", previstas.length)
+        + (periodoOn
+          ? card("c-month", ICO.cal, "Recebido no período", money(soma(recebidoMes)), "Vendas do período já pagas", recebidoMes.length) + card("c-total", ICO.wallet, "Total do período", money(soma(todas)), "Todas as comissões das vendas do período", todas.length)
+          : card("c-month", ICO.cal, "Recebido no mês", money(soma(recebidoMes)), "Comissões pagas neste mês", recebidoMes.length) + card("c-total", ICO.wallet, "Recebido (total)", money(soma(recebidoTotal)), "Desde o início", recebidoTotal.length))
+        + (socRows.length ? card("c-ok", ICO.wallet, "Participação de sócios", money(somaSocio), "Parte dos sócios no lucro das vendas deles" + (socAguardaNet ? " · " + socAguardaNet + " aguardando Net" : ""), socCalc.length) : "");
+    }
     root.innerHTML = `
       ${modosHtml()}
-      <div class="mc-cards">
-        ${card("c-ok", ICO.ok, "Liberada a receber", money(soma(liberadas)), `Próximo pagamento: <b>${dmy(prox)}</b>`, liberadas.length)}
-        ${card("c-wait", ICO.clock, "Prevista / retida", money(soma(previstas)), "Depende do cliente ou da escola", previstas.length)}
-        ${periodoOn
-          ? card("c-month", ICO.cal, "Recebido no período", money(soma(recebidoMes)), "Vendas do período já pagas", recebidoMes.length) + card("c-total", ICO.wallet, "Total do período", money(soma(todas)), "Todas as comissões das vendas do período", todas.length)
-          : card("c-month", ICO.cal, "Recebido no mês", money(soma(recebidoMes)), "Comissões pagas neste mês", recebidoMes.length) + card("c-total", ICO.wallet, "Recebido (total)", money(soma(recebidoTotal)), "Desde o início", recebidoTotal.length)}
-      </div>
+      <div class="mc-cards">${cardsHtml}</div>
       <details class="mc-info"><summary>${ICO.info}<span>Como a comissão é liberada e paga</span></summary>
         <ul>
           <li><b>Curso:</b> libera quando o cliente já pagou <b>${money(dados.min_pago)}</b> <u>e</u> o valor da escola foi pago. Se um dos dois faltar, não libera.</li>
