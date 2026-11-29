@@ -129,7 +129,6 @@
         <td class="mc-esc">${esc(l.escola || "—")}</td>
         <td>${tipo}</td>
         <td class="mc-num">${money(l.valor)}</td>
-        <td class="mc-num mc-dim">${l.pct == null ? "—" : l.pct + "%"}</td>
         <td class="mc-num mc-com" title="${l.comissao == null ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${l.comissao == null ? '<span class="mc-dim">—</span>' : money(l.comissao)}</td>
         <td>${cli}</td>
         <td><span class="mc-pill k-${l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
@@ -168,9 +167,9 @@
         <div class="mc-per" data-fin-per="mincom"></div>
         <div class="mc-chips">${chips}</div>
         <div class="mc-scroll"><table class="mc-table" id="mc-table">
-          <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th class="r">Valor</th><th class="r">%</th><th class="r">Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
+          <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th class="r">Valor</th><th class="r">Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
           <tbody>${lista.map(linhaHtml).join("")}</tbody>
-          <tfoot><tr><td colspan="${gestor ? 7 : 6}">${lista.length} linha(s)</td><td class="r mc-com">${money(soma(lista))}</td><td colspan="2"></td></tr></tfoot>
+          <tfoot><tr><td colspan="${gestor ? 6 : 5}">${lista.length} linha(s)</td><td class="r mc-com">${money(soma(lista))}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
         ${lista.length === 0 ? '<div class="mc-empty">Nenhuma comissão encontrada com esses filtros.</div>' : ""}
       </div>`;
