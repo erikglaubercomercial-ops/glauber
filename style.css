@@ -3955,3 +3955,6 @@ html.pv-modal-open { overflow: hidden; }
 #view-mincomissoes .mc-per .filter-inline { font-weight: 600; }
 #view-mincomissoes .mc-pill.k-socio { background: #f1ecfc; color: #7c5cd6; }
 .split-sub.split-escola { color: var(--primary); font-weight: 700; font-size: 11.5px; }
+.fin-splits-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 10px; }
+.fin-splits-filters:empty { display: none; }
+.fin-splits-filters select { font-family: inherit; font-size: 12.5px; color: var(--text); background: var(--content-bg); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; }

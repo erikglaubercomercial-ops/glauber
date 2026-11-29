@@ -7395,13 +7395,41 @@ function splitSameAsSaved(field, sp, raw) {
   return Math.abs(typed - orig) < 0.005;
 }
 /* escola da venda (+ turno AM/PM): vem da matrícula do lead (a mais antiga) */
+function splitEnrollment(deal) {
+  if (!deal || !deal.leadId) return null;
+  return enrollments.filter(x => x.leadId === deal.leadId && x.school).sort((a, b) => a.createdAt - b.createdAt)[0] || null;
+}
 function splitEscola(deal) {
-  if (!deal || !deal.leadId) return "";
-  const e = enrollments.filter(x => x.leadId === deal.leadId && x.school).sort((a, b) => a.createdAt - b.createdAt)[0];
+  const e = splitEnrollment(deal);
   if (!e) return "";
   const turno = classifyTurnoShift(e.turno);
   return turno ? `${e.school} · ${turno.toUpperCase()}` : e.school;
 }
+/* filtros da Partilha por venda: escola e consultor (inclui os sócios Erik e Caio) */
+const splitFilter = { escola: "", consultor: "" };
+const splitDealEscola = sp => { const e = splitEnrollment(deals.find(d => d.id === sp.dealId)); return e ? e.school : ""; };
+const splitDealConsultor = sp => { const d = deals.find(x => x.id === sp.dealId); return (d && dealConsultorId(d)) || ""; };
+function renderSplitFilters(all) {
+  const box = document.getElementById("fin-splits-filters");
+  if (!box) return;
+  const escolas = Array.from(new Set(all.map(splitDealEscola).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const ids = Array.from(new Set(all.map(splitDealConsultor)));
+  const cons = ids.filter(Boolean).map(id => ({ id, name: (users.find(u => u.id === id) || {}).name || "—" })).sort((a, b) => a.name.localeCompare(b.name));
+  const semCons = ids.includes("");
+  if (splitFilter.escola && !escolas.includes(splitFilter.escola)) splitFilter.escola = "";
+  box.innerHTML = `
+    <label class="filter-inline">Escola <select id="fin-splits-f-escola"><option value="">Todas</option>${escolas.map(e => `<option value="${escapeHtml(e)}"${splitFilter.escola === e ? " selected" : ""}>${escapeHtml(e)}</option>`).join("")}</select></label>
+    <label class="filter-inline">Consultor <select id="fin-splits-f-consultor"><option value="">Todos</option>${cons.map(c => `<option value="${escapeHtml(c.id)}"${splitFilter.consultor === c.id ? " selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}${semCons ? `<option value="__none"${splitFilter.consultor === "__none" ? " selected" : ""}>Sem consultor</option>` : ""}</select></label>
+    ${splitFilter.escola || splitFilter.consultor ? '<button type="button" class="btn btn-ghost btn-sm" id="fin-splits-f-clear">Limpar filtros</button>' : ""}`;
+}
+document.addEventListener("change", e => {
+  if (!e.target) return;
+  if (e.target.id === "fin-splits-f-escola") { splitFilter.escola = e.target.value; renderSaleSplits(); }
+  if (e.target.id === "fin-splits-f-consultor") { splitFilter.consultor = e.target.value; renderSaleSplits(); }
+});
+document.addEventListener("click", e => {
+  if (e.target && e.target.id === "fin-splits-f-clear") { splitFilter.escola = ""; splitFilter.consultor = ""; renderSaleSplits(); }
+});
 function splitUpdateBar() {
   const n = splitPending.size;
   const save = document.getElementById("fin-splits-save"), discard = document.getElementById("fin-splits-discard");
@@ -7414,7 +7442,11 @@ function splitUpdateBar() {
 function renderSaleSplits() {
   const tbody = document.getElementById("fin-splits-tbody");
   if (!tbody) return;
-  const list = saleSplitsSorted().filter(sp => { const d = deals.find(x => x.id === sp.dealId); return finPerOk("commissions", d ? (d.closedAt || d.createdAt) : null); });
+  const base = saleSplitsSorted().filter(sp => { const d = deals.find(x => x.id === sp.dealId); return finPerOk("commissions", d ? (d.closedAt || d.createdAt) : null); });
+  renderSplitFilters(base);
+  const list = base.filter(sp =>
+    (!splitFilter.escola || splitDealEscola(sp) === splitFilter.escola) &&
+    (!splitFilter.consultor || (splitFilter.consultor === "__none" ? !splitDealConsultor(sp) : splitDealConsultor(sp) === splitFilter.consultor)));
   document.getElementById("fin-splits-empty").style.display = list.length === 0 ? "block" : "none";
   const reserva = list.reduce((acc, sp) => acc + (sp.reservaAmount || 0), 0);
   const reservaEl = document.getElementById("fin-reserva-total");
