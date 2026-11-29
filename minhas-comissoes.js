@@ -71,8 +71,8 @@
   function desenhar() {
     const root = document.getElementById("mc-root");
     if (!root) return;
-    if (carregando && !dados) { root.innerHTML = '<p class="muted-note">Carregando…</p>'; return; }
     if (erro) { root.innerHTML = '<p class="muted-note">Não foi possível carregar suas comissões agora. Tente atualizar a página.</p>'; return; }
+    if (!dados) { root.innerHTML = '<p class="muted-note">Carregando…</p>'; return; }
     const todas = linhas();
     const prox = proximoPagamento(new Date());
     const agora = new Date();
