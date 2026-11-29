@@ -35,14 +35,15 @@ begin
       union all
       -- vendas ganhas ainda sem comissão calculada
       select jsonb_build_object(
-        'consultor_id',d.consultor_id,'consultor',(select name from profiles where id=d.consultor_id),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
+        'consultor_id',coalesce(d.consultor_id,ld.consultor_id),'consultor',(select name from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,d.created_at),'valor',d.value,'pct',null,'comissao',null,
         'status','Em cálculo','pago_em',null,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas)
       from deals d
+      left join leads ld on ld.id = d.lead_id  -- o consultor do negócio pode estar vazio: vale o do lead
       left join lateral (select coalesce(sum(r.amount) filter (where r.paid),0) pago, count(*) total, count(*) filter (where r.paid) pagas
                          from receivables r where r.deal_id = d.id) rp on true
-      where (coalesce(p_todos,false) or d.consultor_id = v) and d.stage = 'ganho'
+      where (coalesce(p_todos,false) or coalesce(d.consultor_id,ld.consultor_id) = v) and d.stage = 'ganho'
         and not exists (select 1 from commissions c where c.deal_id = d.id)
       union all
       -- comissão da acomodação
