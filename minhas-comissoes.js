@@ -76,7 +76,13 @@
     const todasSemPeriodo = linhas();
     /* abas de Ano/Mês (mesmo filtro do Financeiro), pela data da venda */
     const periodoOn = typeof finPerActive === "function" && finPerActive("mincom");
-    const todas = typeof finPerOk === "function" ? todasSemPeriodo.filter(l => finPerOk("mincom", l.data)) : todasSemPeriodo;
+    /* base dos cartões e das contagens: período + consultor + tipo + busca (só a situação filtra apenas a tabela) */
+    const q = filtro.q.trim().toLowerCase();
+    const todas = todasSemPeriodo.filter(l =>
+      (typeof finPerOk !== "function" || finPerOk("mincom", l.data)) &&
+      (!filtro.tipo || l.tipo === filtro.tipo) &&
+      (!filtro.consultor || l.consultor_id === filtro.consultor) &&
+      (!q || String(l.aluno || "").toLowerCase().includes(q)));
     const prox = proximoPagamento(new Date());
     const agora = new Date();
     const doMes = l => l.sit.key === "paga" && l.pago_em && new Date(l.pago_em).getMonth() === agora.getMonth() && new Date(l.pago_em).getFullYear() === agora.getFullYear();
@@ -86,12 +92,7 @@
     const recebidoMes = periodoOn ? todas.filter(l => l.sit.key === "paga") : todas.filter(doMes);
     const recebidoTotal = todas.filter(l => l.sit.key === "paga");
 
-    const q = filtro.q.trim().toLowerCase();
-    const lista = todas.filter(l =>
-      (!filtro.status || l.sit.key === filtro.status) &&
-      (!filtro.tipo || l.tipo === filtro.tipo) &&
-      (!filtro.consultor || l.consultor_id === filtro.consultor) &&
-      (!q || String(l.aluno || "").toLowerCase().includes(q)));
+    const lista = todas.filter(l => !filtro.status || l.sit.key === filtro.status);
 
     const gestor = modoGestor();
     const consultores = gestor ? Array.from(new Map(todasSemPeriodo.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
