@@ -173,7 +173,7 @@
         <td class="mc-num">${money(l.valor)}</td>
         <td class="mc-num mc-com" title="${l.comissao == null || l.sem_comissao ? "" : esc(l.pct + (l.tipo === "acomodacao" ? "% do lucro da acomodação" : "% do ganho do curso (mais o ganho da passagem, se houver)"))}">${l.sem_comissao ? (l.participacao != null ? money(l.participacao) : '<span class="mc-dim" title="A parte do lucro é definida quando o Net da escola for lançado pelo financeiro">A definir</span>') : (l.comissao == null ? '<span class="mc-dim" title="O valor é definido quando o Net da escola for lançado pelo financeiro">A definir</span>' : money(l.comissao))}</td>
         <td>${cli}</td>
-        <td><span class="mc-pill k-${l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
+        <td><span class="mc-pill k-${l.sit.key}" data-rg-go="${l.sit.key === "calculo" ? "calculo" : (l.sit.key === "liberada" || l.sit.key === "paga" ? "pagamento" : "liberacao")}" title="Ver a regra no guia"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
     };
     const cont = k => todas.filter(l => l.sit.key === k).length;
@@ -220,7 +220,7 @@
             <option value="acomodacao" ${filtro.tipo === "acomodacao" ? "selected" : ""}>Só acomodação</option>
           </select>
           <span class="mc-grow"></span>
-          <button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
+          <button type="button" class="mc-help" data-rg-go="liberacao" title="Abrir o guia de regras de comissão"><b>?</b><span>Como funciona</span></button><button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
         </div>
         <div class="mc-per" data-fin-per="mincom"></div>
         <div class="mc-chips">${chips}</div>
@@ -368,7 +368,7 @@
         <td class="mc-num mc-dim">${money(l.pago)}</td>
         <td class="mc-num mc-com">${money(l.sit.resta)}</td>
         <td><div class="mc-pg"><div class="mc-pg-top"><b>${money(pg)}</b>${l.parcelas ? `<span>${l.parcelas_pagas}/${l.parcelas} parc.</span>` : ""}</div><div class="mc-bar"><i style="width:${pc}%"></i></div></div></td>
-        <td><span class="mc-pill k-${l.sit.key === "parcial" ? "liberada" : l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
+        <td><span class="mc-pill k-${l.sit.key === "parcial" ? "liberada" : l.sit.key}" data-rg-go="${l.sit.key === "liberada" || l.sit.key === "parcial" || l.sit.key === "paga" ? "pagamento" : "liberacao"}" data-rg-guia="influenciador" title="Ver a regra no guia"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
     };
     root.innerHTML = `
@@ -391,7 +391,7 @@
           <label class="mc-search">${ICO.search}<input type="search" id="mc-q" placeholder="Buscar aluno…" value="${esc(filtro.q)}"></label>
           ${todos ? `<select id="mc-influ" class="mc-sel"><option value="">Todos os influenciadores</option>${origens.map(o => `<option value="${esc(o)}" ${filtro.influ === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>` : ""}
           <span class="mc-grow"></span>
-          <button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
+          <button type="button" class="mc-help" data-rg-go="liberacao" data-rg-guia="influenciador" title="Abrir o guia de regras de comissão"><b>?</b><span>Como funciona</span></button><button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
         </div>
         <div class="mc-per" data-fin-per="mincom"></div>
         <div class="mc-chips">${chipsDef.map(([v, r, n]) => `<button type="button" class="mc-chip ${filtro.status === v ? "on" : ""}" data-mc-status="${v}">${r}<span>${n}</span></button>`).join("")}</div>
