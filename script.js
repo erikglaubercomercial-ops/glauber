@@ -196,6 +196,38 @@ function ensureMenuParentExpanded(view) {
 const CURRENT_VIEW_KEY = "crm-vendas-current-view";
 let currentView = "dashboard";
 
+/* Ao atualizar a página (F5) o CRM volta para a mesma tela E para a mesma aba interna
+   (ex.: Financeiro › Comissões, Agenda › Mês, Time › Colaboradores). Só clique de verdade do usuário grava a aba;
+   cliques feitos pelo código (ex.: o Financeiro abrindo no Dashboard) não contam. */
+const SUBTAB_KEY = "crm-vendas-subtabs";
+let subtabRestorePending = true;
+function readSubtabs() { try { return JSON.parse(localStorage.getItem(SUBTAB_KEY) || "{}") || {}; } catch (e) { return {}; } }
+document.addEventListener("click", e => {
+  if (!e.isTrusted) return;
+  const b = e.target && e.target.closest ? e.target.closest(".subtabs[id] .subtab") : null;
+  if (!b) return;
+  const attr = b.getAttributeNames().find(n => n.startsWith("data-") && n !== "data-i18n");
+  if (!attr) return;
+  try {
+    const all = readSubtabs();
+    all[b.closest(".subtabs[id]").id] = { attr, val: b.getAttribute(attr) };
+    localStorage.setItem(SUBTAB_KEY, JSON.stringify(all));
+  } catch (err) { /* sem armazenamento: só não lembra a aba */ }
+}, true);
+function restoreSubtabs(view) {
+  if (!subtabRestorePending) return;
+  subtabRestorePending = false;
+  const saved = readSubtabs();
+  const sec = document.getElementById(`view-${view === "meusleads" ? "leads" : view}`);
+  if (!sec) return;
+  sec.querySelectorAll(".subtabs[id]").forEach(box => {
+    const sv = saved[box.id];
+    if (!sv || !sv.attr) return;
+    const btn = Array.from(box.querySelectorAll(".subtab")).find(x => x.getAttribute(sv.attr) === sv.val);
+    if (btn && btn.offsetParent !== null && !btn.classList.contains("active")) btn.click();
+  });
+}
+
 function initNavigation() {
   const navItems = document.querySelectorAll(".nav-item[data-view]");
   navItems.forEach(item => {
@@ -218,6 +250,7 @@ function initNavigation() {
   const restoreView = savedView && canAccessView(savedView) ? savedView : null;
   const firstAccessible = priorityOrder.find(canAccessView);
   switchView(restoreView || firstAccessible || "leads");
+  restoreSubtabs(currentView);
 }
 
 function switchView(view) {
