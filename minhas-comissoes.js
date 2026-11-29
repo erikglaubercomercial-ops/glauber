@@ -2,7 +2,7 @@
    Dados: RPC get_minhas_comissoes (o banco devolve apenas as linhas do próprio consultor; sem custo, lucro ou divisão com sócios).
    Regras mostradas:
    • Comissão do curso: liberada quando o cliente já pagou o mínimo (commission_settings.release_min_paid, hoje € 500) E o valor da escola foi enviado/pago.
-   • Comissão da acomodação: liberada com o custo informado, o custo enviado e o curso quitado pelo cliente.
+   • Comissão da acomodação: liberada com o custo informado, o pagamento ao fornecedor registrado e o curso quitado pelo cliente.
    • Pagamento quinzenal: dia 15 e último dia útil do mês. */
 (function () {
   "use strict";
@@ -38,9 +38,9 @@
     if (l.status === "Pago") return { key: "paga", rotulo: "Paga", cls: "badge-good", nota: l.pago_em ? "em " + dmy(new Date(l.pago_em)) : "" };
     if (l.status === "Em cálculo") return { key: "calculo", rotulo: "Em cálculo", cls: "badge-warn", nota: "Aguardando o financeiro fechar o valor da venda" };
     if (l.tipo === "acomodacao") {
-      if (!l.custo_informado) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Aguardando o custo da acomodação" };
+      if (!l.custo_informado) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Aguardando o financeiro informar o custo da acomodação" };
       if (!l.quitado) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Libera quando o cliente quitar o curso (falta " + money(l.falta_cliente) + ")" };
-      if (!l.custo_enviado) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Libera quando o custo for enviado ao fornecedor" };
+      if (!l.custo_enviado) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Cliente já quitou o curso. Falta o financeiro registrar o pagamento ao fornecedor da acomodação." };
       return { key: "liberada", rotulo: "Liberada", cls: "badge-good", nota: "" };
     }
     /* curso: só libera com o aluno tendo pago o mínimo E o valor da escola registrado como enviado */
@@ -149,7 +149,7 @@
       <details class="mc-info"><summary>${ICO.info}<span>Como a comissão é liberada e paga</span></summary>
         <ul>
           <li><b>Curso:</b> libera quando o cliente já pagou <b>${money(dados.min_pago)}</b> <u>e</u> o valor da escola foi pago. Se um dos dois faltar, não libera.</li>
-          <li><b>Acomodação:</b> libera quando o cliente quita o curso e o custo é enviado ao fornecedor.</li>
+          <li><b>Acomodação:</b> libera quando o cliente quita o curso <u>e</u> o financeiro registra o pagamento ao fornecedor da acomodação.</li>
           <li><b>Pagamento:</b> quinzenal, no dia <b>15</b> e no <b>último dia útil</b> do mês.</li>
         </ul>
       </details>
