@@ -92,57 +92,81 @@
 
     const gestor = modoGestor();
     const consultores = gestor ? Array.from(new Map(todas.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
-    const card = (rot, val, sub, cls) => `<div class="stat-card"><span class="stat-label">${rot}</span><span class="stat-value ${cls || ""}">${val}</span>${sub ? `<span class="muted-note">${sub}</span>` : ""}</div>`;
+    const ICO = {
+      ok: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+      clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+      cal: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+      wallet: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/></svg>',
+      search: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+      down: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
+      info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'
+    };
+    const card = (cls, ico, rot, val, sub, n) => `<div class="mc-card ${cls}"><div class="mc-card-top"><span class="mc-ico">${ico}</span><span class="mc-card-label">${rot}</span>${n != null ? `<span class="mc-count">${n}</span>` : ""}</div><div class="mc-card-val">${val}</div><div class="mc-card-sub">${sub || "&nbsp;"}</div></div>`;
+    const cores = ["#3167a1", "#0f9d8a", "#8b5cf6", "#e2733d", "#d6457a", "#4f7cff", "#7a8b2c"];
+    const avatar = nome => {
+      const n = String(nome || "?").trim();
+      const ini = n.split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase() || "?";
+      let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      return `<span class="mc-av" style="background:${cores[h % cores.length]}">${esc(ini)}</span>`;
+    };
     const linhaHtml = l => {
-      const tipo = l.tipo === "acomodacao" ? "Acomodação" : "Curso";
-      const cli = l.tipo === "curso"
-        ? `${money(l.cliente_pago)} <span class="muted-note">${l.parcelas ? `(${l.parcelas_pagas}/${l.parcelas} parc.)` : ""}</span>`
-        : "—";
+      const tipo = l.tipo === "acomodacao" ? '<span class="mc-tipo t-acom">Acomodação</span>' : '<span class="mc-tipo t-curso">Curso</span>';
+      let cli = '<span class="mc-dim">—</span>';
+      if (l.tipo === "curso") {
+        const pg = Number(l.cliente_pago) || 0, tot = Number(l.valor) || 0;
+        const pc = tot > 0 ? Math.max(0, Math.min(100, Math.round(pg / tot * 100))) : 0;
+        cli = `<div class="mc-pg"><div class="mc-pg-top"><b>${money(pg)}</b>${l.parcelas ? `<span>${l.parcelas_pagas}/${l.parcelas} parc.</span>` : ""}</div><div class="mc-bar"><i style="width:${pc}%"></i></div></div>`;
+      }
       const quando = l.sit.key === "liberada" ? `Pagamento em ${dmy(prox)}` : l.sit.nota;
-      const calc = l.comissao == null ? "—" : money(l.comissao);
       return `<tr>
-        <td class="cell-muted">${dmy(new Date(l.data))}</td>
-        ${modoGestor() ? `<td class="cell-primary">${esc(l.consultor || "Sem consultor")}</td>` : ""}
-        <td class="cell-primary">${typeof leadLink === "function" ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno)}</td>
-        <td class="cell-muted">${esc(l.escola || "—")}</td>
-        <td class="cell-muted">${tipo}</td>
-        <td class="cell-muted">${money(l.valor)}</td>
-        <td class="cell-muted">${l.pct == null ? "—" : l.pct + "%"}</td>
-        <td class="cell-primary" title="${l.comissao == null ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${calc}</td>
-        <td class="cell-muted">${cli}</td>
-        <td><span class="badge ${l.sit.cls}">${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
+        <td class="mc-date">${dmy(new Date(l.data))}</td>
+        ${gestor ? `<td><span class="mc-cons">${avatar(l.consultor)}<span>${esc(l.consultor || "Sem consultor")}</span></span></td>` : ""}
+        <td class="mc-cli">${typeof leadLink === "function" ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno)}</td>
+        <td class="mc-esc">${esc(l.escola || "—")}</td>
+        <td>${tipo}</td>
+        <td class="mc-num">${money(l.valor)}</td>
+        <td class="mc-num mc-dim">${l.pct == null ? "—" : l.pct + "%"}</td>
+        <td class="mc-num mc-com" title="${l.comissao == null ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${l.comissao == null ? '<span class="mc-dim">—</span>' : money(l.comissao)}</td>
+        <td>${cli}</td>
+        <td><span class="mc-pill k-${l.sit.key}"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
     };
+    const cont = k => todas.filter(l => l.sit.key === k).length;
+    const chips = [["", "Todas", todas.length], ["liberada", "Liberada", cont("liberada")], ["prevista", "Prevista", cont("prevista")], ["retida", "Retida", cont("retida")], ["calculo", "Em cálculo", cont("calculo")], ["paga", "Paga", cont("paga")]]
+      .map(([v, r, n]) => `<button type="button" class="mc-chip ${filtro.status === v ? "on" : ""}" data-mc-status="${v}">${r}<span>${n}</span></button>`).join("");
     root.innerHTML = `
-      <div class="stat-row">
-        ${card("Liberada a receber", money(soma(liberadas)), `Próximo pagamento: <b>${dmy(prox)}</b>`, "stat-good")}
-        ${card("Prevista / retida", money(soma(previstas)), "Ainda depende do cliente ou da escola")}
-        ${card("Recebido no mês", money(soma(recebidoMes)), "")}
-        ${card("Recebido (total)", money(soma(recebidoTotal)), "")}
+      <div class="mc-cards">
+        ${card("c-ok", ICO.ok, "Liberada a receber", money(soma(liberadas)), `Próximo pagamento: <b>${dmy(prox)}</b>`, liberadas.length)}
+        ${card("c-wait", ICO.clock, "Prevista / retida", money(soma(previstas)), "Depende do cliente ou da escola", previstas.length)}
+        ${card("c-month", ICO.cal, "Recebido no mês", money(soma(recebidoMes)), "Comissões pagas neste mês", recebidoMes.length)}
+        ${card("c-total", ICO.wallet, "Recebido (total)", money(soma(recebidoTotal)), "Desde o início", recebidoTotal.length)}
       </div>
-      <p class="muted-note" style="margin:6px 2px 12px;">Pagamentos quinzenais: dia 15 e último dia útil do mês. A comissão do curso é liberada quando o cliente paga ${money(dados.min_pago)} <b>e</b> o valor da escola é pago (se um dos dois faltar, não libera); a da acomodação, quando o cliente quita o curso e o custo é enviado.</p>
-      <div class="card">
-        <div class="mc-filtros">
-          <input type="search" id="mc-q" placeholder="Buscar cliente…" value="${esc(filtro.q)}">
-          ${gestor ? `<select id="mc-consultor"><option value="">Todos os consultores</option>${consultores.map(([id, n]) => `<option value="${esc(id)}" ${filtro.consultor === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
-          <select id="mc-status">
-            <option value="">Todas as situações</option>
-            ${[["liberada", "Liberada"], ["prevista", "Prevista"], ["retida", "Retida"], ["calculo", "Em cálculo"], ["paga", "Paga"]].map(([v, r]) => `<option value="${v}" ${filtro.status === v ? "selected" : ""}>${r}</option>`).join("")}
-          </select>
-          <select id="mc-tipo">
+      <details class="mc-info"><summary>${ICO.info}<span>Como a comissão é liberada e paga</span></summary>
+        <ul>
+          <li><b>Curso:</b> libera quando o cliente já pagou <b>${money(dados.min_pago)}</b> <u>e</u> o valor da escola foi pago. Se um dos dois faltar, não libera.</li>
+          <li><b>Acomodação:</b> libera quando o cliente quita o curso e o custo é enviado ao fornecedor.</li>
+          <li><b>Pagamento:</b> quinzenal, no dia <b>15</b> e no <b>último dia útil</b> do mês.</li>
+        </ul>
+      </details>
+      <div class="mc-panel">
+        <div class="mc-tools">
+          <label class="mc-search">${ICO.search}<input type="search" id="mc-q" placeholder="Buscar cliente…" value="${esc(filtro.q)}"></label>
+          ${gestor ? `<select id="mc-consultor" class="mc-sel"><option value="">Todos os consultores</option>${consultores.map(([id, n]) => `<option value="${esc(id)}" ${filtro.consultor === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
+          <select id="mc-tipo" class="mc-sel">
             <option value="">Curso e acomodação</option>
             <option value="curso" ${filtro.tipo === "curso" ? "selected" : ""}>Só curso</option>
             <option value="acomodacao" ${filtro.tipo === "acomodacao" ? "selected" : ""}>Só acomodação</option>
           </select>
-          <span class="spacer"></span>
-          <button type="button" class="btn btn-ghost btn-sm" id="mc-export">Exportar planilha (CSV)</button>
+          <span class="mc-grow"></span>
+          <button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
         </div>
-        <div class="table-wrap"><table class="data-table" id="mc-table">
-          <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th>Valor</th><th>%</th><th>Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
+        <div class="mc-chips">${chips}</div>
+        <div class="mc-scroll"><table class="mc-table" id="mc-table">
+          <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th class="r">Valor</th><th class="r">%</th><th class="r">Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
           <tbody>${lista.map(linhaHtml).join("")}</tbody>
-          <tfoot><tr><td colspan="${gestor ? 7 : 6}" class="cell-muted">${lista.length} linha(s) filtrada(s)</td><td class="cell-primary">${money(soma(lista))}</td><td colspan="2"></td></tr></tfoot>
+          <tfoot><tr><td colspan="${gestor ? 7 : 6}">${lista.length} linha(s)</td><td class="r mc-com">${money(soma(lista))}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
-        ${lista.length === 0 ? '<p class="empty-state" style="padding:18px;">Nenhuma comissão encontrada.</p>' : ""}
+        ${lista.length === 0 ? '<div class="mc-empty">Nenhuma comissão encontrada com esses filtros.</div>' : ""}
       </div>`;
     root._lista = lista;
   }
@@ -165,11 +189,16 @@
   });
   document.addEventListener("change", e => {
     if (!e.target) return;
-    if (e.target.id === "mc-status") { filtro.status = e.target.value; desenhar(); }
     if (e.target.id === "mc-consultor") { filtro.consultor = e.target.value; desenhar(); }
     if (e.target.id === "mc-tipo") { filtro.tipo = e.target.value; desenhar(); }
   });
-  document.addEventListener("click", e => { if (e.target && e.target.id === "mc-export") exportar(); });
+  document.addEventListener("click", e => {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    if (t.closest("#mc-export")) { exportar(); return; }
+    const ch = t.closest("[data-mc-status]");
+    if (ch) { filtro.status = ch.getAttribute("data-mc-status"); desenhar(); }
+  });
 
   window.renderMinhasComissoes = function () {
     if (modoGestor()) {

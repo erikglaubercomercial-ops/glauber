@@ -3874,16 +3874,78 @@ html.pv-modal-open { overflow: hidden; }
 .quote-lock-msg[hidden] { display: none; }
 #subview-cotacao-builder.quote-locked .quote-form-body { opacity: .78; pointer-events: none; }
 
-/* Minhas comissões (consultor) */
-#view-mincomissoes .mc-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px}
-#view-mincomissoes .mc-filtros input[type=search]{min-width:200px}
-#view-mincomissoes .stat-card .muted-note{display:block;margin-top:4px}
-#view-mincomissoes tfoot td{font-weight:600;border-top:2px solid var(--border,#e5e7eb)}
+/* ===== Minhas comissões / Comissões por consultor — visual moderno ===== */
+#view-mincomissoes { --mc-r: 16px; }
+#view-mincomissoes .mc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 14px; }
+#view-mincomissoes .mc-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--mc-r); padding: 16px 18px 14px; box-shadow: var(--shadow); position: relative; overflow: hidden; --ac: var(--primary); --ac-bg: var(--cold-bg); }
+#view-mincomissoes .mc-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--ac); }
+#view-mincomissoes .mc-card.c-ok { --ac: var(--good); --ac-bg: var(--good-bg); }
+#view-mincomissoes .mc-card.c-wait { --ac: var(--warn); --ac-bg: var(--warn-bg); }
+#view-mincomissoes .mc-card.c-month { --ac: var(--cold); --ac-bg: var(--cold-bg); }
+#view-mincomissoes .mc-card.c-total { --ac: #7c5cd6; --ac-bg: #efeafc; }
+#view-mincomissoes .mc-card-top { display: flex; align-items: center; gap: 10px; }
+#view-mincomissoes .mc-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--ac-bg); color: var(--ac); flex-shrink: 0; }
+#view-mincomissoes .mc-card-label { font-size: 13px; font-weight: 600; color: var(--text-muted); flex: 1; }
+#view-mincomissoes .mc-count { font-size: 11.5px; font-weight: 700; color: var(--ac); background: var(--ac-bg); border-radius: 999px; padding: 2px 9px; }
+#view-mincomissoes .mc-card-val { font-size: 28px; font-weight: 800; letter-spacing: -.02em; margin: 10px 0 2px; color: var(--text); font-variant-numeric: tabular-nums; }
+#view-mincomissoes .mc-card-sub { font-size: 12.5px; color: var(--text-muted); }
+#view-mincomissoes .mc-card-sub b { color: var(--text); }
 
+#view-mincomissoes .mc-info { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 0 16px; margin-bottom: 14px; }
+#view-mincomissoes .mc-info summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 11px 0; font-size: 13px; font-weight: 600; color: var(--primary); }
+#view-mincomissoes .mc-info summary::-webkit-details-marker { display: none; }
+#view-mincomissoes .mc-info summary::after { content: "▾"; margin-left: auto; color: var(--text-muted); transition: transform .15s; }
+#view-mincomissoes .mc-info[open] summary::after { transform: rotate(180deg); }
+#view-mincomissoes .mc-info ul { margin: 0 0 12px; padding-left: 20px; font-size: 13px; color: var(--text); line-height: 1.65; }
 
-/* Minhas comissões: tabela compacta (sem rolagem lateral em notebook) */
-#view-mincomissoes .table-wrap{overflow-x:auto}
-#view-mincomissoes .data-table{width:100%;table-layout:auto}
-#view-mincomissoes .data-table th,#view-mincomissoes .data-table td{padding:8px 10px;font-size:13px;white-space:nowrap}
-#view-mincomissoes .data-table th{font-size:11.5px}
-#view-mincomissoes .mc-nota{margin-top:3px;max-width:230px;white-space:normal;font-size:11.5px;line-height:1.3;color:var(--muted,#64748b)}
+#view-mincomissoes .mc-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--mc-r); box-shadow: var(--shadow); overflow: hidden; }
+#view-mincomissoes .mc-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 16px 6px; }
+#view-mincomissoes .mc-search { display: flex; align-items: center; gap: 8px; min-width: 230px; background: var(--content-bg); border: 1px solid var(--border); border-radius: 999px; padding: 0 14px; color: var(--text-muted); }
+#view-mincomissoes .mc-search:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(49,103,161,.14); }
+#view-mincomissoes .mc-search input { border: 0; background: transparent; outline: none; padding: 9px 0; font: inherit; font-size: 13.5px; color: var(--text); width: 100%; }
+#view-mincomissoes .mc-sel { appearance: none; -webkit-appearance: none; background: var(--content-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237c8aa0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; border: 1px solid var(--border); border-radius: 999px; padding: 9px 32px 9px 14px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; }
+#view-mincomissoes .mc-sel:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(49,103,161,.14); }
+#view-mincomissoes .mc-grow { flex: 1; }
+#view-mincomissoes .mc-export { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+#view-mincomissoes .mc-export:hover { background: var(--cold-bg); border-color: var(--primary); }
+
+#view-mincomissoes .mc-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px 14px; }
+#view-mincomissoes .mc-chip { border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+#view-mincomissoes .mc-chip span { background: var(--content-bg); color: var(--text-muted); border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 18px; }
+#view-mincomissoes .mc-chip:hover { border-color: var(--primary); color: var(--primary); }
+#view-mincomissoes .mc-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+#view-mincomissoes .mc-chip.on span { background: rgba(255,255,255,.22); color: #fff; }
+
+#view-mincomissoes .mc-scroll { overflow-x: auto; border-top: 1px solid var(--border); }
+#view-mincomissoes .mc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+#view-mincomissoes .mc-table th { position: sticky; top: 0; background: #f8fafc; color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+#view-mincomissoes .mc-table td { padding: 12px 14px; border-bottom: 1px solid #eef2f7; vertical-align: middle; white-space: nowrap; }
+#view-mincomissoes .mc-table tbody tr:hover td { background: #f8fbff; }
+#view-mincomissoes .mc-table .r, #view-mincomissoes .mc-num { text-align: right; font-variant-numeric: tabular-nums; }
+#view-mincomissoes .mc-date { color: var(--text-muted); }
+#view-mincomissoes .mc-cli { font-weight: 700; color: var(--text); }
+#view-mincomissoes .mc-esc { color: var(--text-muted); }
+#view-mincomissoes .mc-dim { color: var(--text-muted); }
+#view-mincomissoes .mc-com { font-weight: 800; color: var(--text); }
+#view-mincomissoes .mc-cons { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; }
+#view-mincomissoes .mc-av { width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; flex-shrink: 0; }
+#view-mincomissoes .mc-tipo { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 8px; }
+#view-mincomissoes .mc-tipo.t-curso { background: var(--cold-bg); color: var(--cold); }
+#view-mincomissoes .mc-tipo.t-acom { background: #f1ecfc; color: #7c5cd6; }
+#view-mincomissoes .mc-pg { min-width: 130px; }
+#view-mincomissoes .mc-pg-top { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+#view-mincomissoes .mc-pg-top span { color: var(--text-muted); font-size: 11.5px; }
+#view-mincomissoes .mc-bar { height: 5px; background: #e8eef6; border-radius: 99px; margin-top: 5px; overflow: hidden; }
+#view-mincomissoes .mc-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), #5b9bd6); border-radius: 99px; }
+#view-mincomissoes .mc-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 4px 11px; background: var(--content-bg); color: var(--text-muted); }
+#view-mincomissoes .mc-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#view-mincomissoes .mc-pill.k-liberada { background: var(--good-bg); color: var(--good); }
+#view-mincomissoes .mc-pill.k-prevista { background: var(--warn-bg); color: #c97a10; }
+#view-mincomissoes .mc-pill.k-retida { background: var(--danger-bg); color: var(--danger); }
+#view-mincomissoes .mc-pill.k-calculo { background: var(--cold-bg); color: var(--cold); }
+#view-mincomissoes .mc-pill.k-paga { background: #eef2f7; color: #5b6b82; }
+#view-mincomissoes .mc-nota { margin-top: 4px; max-width: 250px; white-space: normal; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); }
+#view-mincomissoes .mc-table tfoot td { padding: 12px 14px; font-size: 12.5px; color: var(--text-muted); background: #f8fafc; }
+#view-mincomissoes .mc-table tfoot .mc-com { color: var(--text); font-size: 14px; }
+#view-mincomissoes .mc-empty { padding: 36px 16px; text-align: center; color: var(--text-muted); font-size: 14px; }
+@media (max-width: 720px) { #view-mincomissoes .mc-search { min-width: 100%; } #view-mincomissoes .mc-card-val { font-size: 24px; } }
