@@ -22,7 +22,7 @@ begin
     select jsonb_agg(l.x order by l.x->>'data' desc) from (
       -- comissão do curso
       select jsonb_build_object(
-        'consultor_id',c.consultor_id,'consultor',(select name from profiles where id=c.consultor_id),'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
+        'consultor_id',c.consultor_id,'consultor',(select name from profiles where id=c.consultor_id),'escola',(select en.school from enrollments en where en.lead_id=d.lead_id order by en.created_at limit 1),'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,c.created_at),'valor',c.deal_value,'pct',c.percentage,'comissao',c.amount,
         'status',case when c.status='Pago' then 'Pago' else 'Pendente' end,'pago_em',c.paid_at,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas,
@@ -35,7 +35,7 @@ begin
       union all
       -- vendas ganhas ainda sem comissão calculada
       select jsonb_build_object(
-        'consultor_id',coalesce(d.consultor_id,ld.consultor_id),'consultor',(select name from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
+        'consultor_id',coalesce(d.consultor_id,ld.consultor_id),'consultor',(select name from profiles where id=coalesce(d.consultor_id,ld.consultor_id)),'escola',(select en.school from enrollments en where en.lead_id=d.lead_id order by en.created_at limit 1),'tipo','curso','id',d.id,'aluno',d.name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,d.created_at),'valor',d.value,'pct',null,'comissao',null,
         'status','Em cálculo','pago_em',null,
         'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas)
@@ -48,7 +48,7 @@ begin
       union all
       -- comissão da acomodação
       select jsonb_build_object(
-        'consultor_id',e.consultor_id,'consultor',(select name from profiles where id=e.consultor_id),'tipo','acomodacao','id',a.id,'aluno',e.name,'lead_id',e.lead_id,'descricao',a.description,
+        'consultor_id',e.consultor_id,'consultor',(select name from profiles where id=e.consultor_id),'escola',e.school,'tipo','acomodacao','id',a.id,'aluno',e.name,'lead_id',e.lead_id,'descricao',a.description,
         'data',a.created_at,'valor',a.sold_amount,'pct',a.commission_pct,
         'comissao',round(greatest(0,a.sold_amount-a.cost_amount)*a.commission_pct/100,2),
         'status',case when a.commission_status='Pago' then 'Pago' else 'Pendente' end,'pago_em',a.commission_paid_at,

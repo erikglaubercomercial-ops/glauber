@@ -94,23 +94,23 @@
     const consultores = gestor ? Array.from(new Map(todas.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
     const card = (rot, val, sub, cls) => `<div class="stat-card"><span class="stat-label">${rot}</span><span class="stat-value ${cls || ""}">${val}</span>${sub ? `<span class="muted-note">${sub}</span>` : ""}</div>`;
     const linhaHtml = l => {
-      const tipo = l.tipo === "acomodacao" ? `Acomodação${l.descricao ? ": " + esc(l.descricao) : ""}` : "Curso";
+      const tipo = l.tipo === "acomodacao" ? "Acomodação" : "Curso";
       const cli = l.tipo === "curso"
         ? `${money(l.cliente_pago)} <span class="muted-note">${l.parcelas ? `(${l.parcelas_pagas}/${l.parcelas} parc.)` : ""}</span>`
         : "—";
-      const quando = l.sit.key === "liberada" ? `<span class="badge badge-good">Pagamento em ${dmy(prox)}</span>` : (l.sit.nota ? `<span class="muted-note">${esc(l.sit.nota)}</span>` : "—");
+      const quando = l.sit.key === "liberada" ? `Pagamento em ${dmy(prox)}` : l.sit.nota;
       const calc = l.comissao == null ? "—" : money(l.comissao);
       return `<tr>
         <td class="cell-muted">${dmy(new Date(l.data))}</td>
         ${modoGestor() ? `<td class="cell-primary">${esc(l.consultor || "Sem consultor")}</td>` : ""}
         <td class="cell-primary">${typeof leadLink === "function" ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno)}</td>
+        <td class="cell-muted">${esc(l.escola || "—")}</td>
         <td class="cell-muted">${tipo}</td>
         <td class="cell-muted">${money(l.valor)}</td>
         <td class="cell-muted">${l.pct == null ? "—" : l.pct + "%"}</td>
         <td class="cell-primary" title="${l.comissao == null ? "" : esc(money(l.valor) + " × " + l.pct + "%")}">${calc}</td>
         <td class="cell-muted">${cli}</td>
-        <td><span class="badge ${l.sit.cls}">${l.sit.rotulo}</span></td>
-        <td class="cell-muted">${quando}</td>
+        <td><span class="badge ${l.sit.cls}">${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
     };
     root.innerHTML = `
@@ -138,9 +138,9 @@
           <button type="button" class="btn btn-ghost btn-sm" id="mc-export">Exportar planilha (CSV)</button>
         </div>
         <div class="table-wrap"><table class="data-table" id="mc-table">
-          <thead><tr><th>Data da venda</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Tipo</th><th>Valor da venda</th><th>%</th><th>Minha comissão</th><th>Cliente já pagou</th><th>Situação</th><th>Quando recebo</th></tr></thead>
+          <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th>Valor</th><th>%</th><th>Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
           <tbody>${lista.map(linhaHtml).join("")}</tbody>
-          <tfoot><tr><td colspan="${gestor ? 6 : 5}" class="cell-muted">${lista.length} linha(s) filtrada(s)</td><td class="cell-primary">${money(soma(lista))}</td><td colspan="3"></td></tr></tfoot>
+          <tfoot><tr><td colspan="${gestor ? 7 : 6}" class="cell-muted">${lista.length} linha(s) filtrada(s)</td><td class="cell-primary">${money(soma(lista))}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
         ${lista.length === 0 ? '<p class="empty-state" style="padding:18px;">Nenhuma comissão encontrada.</p>' : ""}
       </div>`;
@@ -151,8 +151,8 @@
     const root = document.getElementById("mc-root");
     const lista = (root && root._lista) || [];
     const campo = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-    const rows = [["Data da venda", "Consultor", "Cliente", "Tipo", "Valor da venda", "%", "Minha comissão", "Cliente já pagou", "Situação", "Observação"]]
-      .concat(lista.map(l => [dmy(new Date(l.data)), l.consultor || "Sem consultor", l.aluno, l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.comissao == null ? "" : l.comissao, l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
+    const rows = [["Data da venda", "Consultor", "Cliente", "Escola", "Tipo", "Valor da venda", "%", "Minha comissão", "Cliente já pagou", "Situação", "Observação"]]
+      .concat(lista.map(l => [dmy(new Date(l.data)), l.consultor || "Sem consultor", l.aluno, l.escola || "", l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.comissao == null ? "" : l.comissao, l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
     const csv = "﻿" + rows.map(r => r.map(campo).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
