@@ -7361,11 +7361,13 @@ function splitSameAsSaved(field, sp, raw) {
   if (orig == null) return field === "custo" && typed === sp.courseGross;
   return Math.abs(typed - orig) < 0.005;
 }
-/* escola da venda: vem da matrícula do lead (a mais antiga) */
+/* escola da venda (+ turno AM/PM): vem da matrícula do lead (a mais antiga) */
 function splitEscola(deal) {
   if (!deal || !deal.leadId) return "";
   const e = enrollments.filter(x => x.leadId === deal.leadId && x.school).sort((a, b) => a.createdAt - b.createdAt)[0];
-  return e ? e.school : "";
+  if (!e) return "";
+  const turno = classifyTurnoShift(e.turno);
+  return turno ? `${e.school} · ${turno.toUpperCase()}` : e.school;
 }
 function splitUpdateBar() {
   const n = splitPending.size;
