@@ -3958,3 +3958,7 @@ html.pv-modal-open { overflow: hidden; }
 .fin-splits-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 10px; }
 .fin-splits-filters:empty { display: none; }
 .fin-splits-filters select { font-family: inherit; font-size: 12.5px; color: var(--text); background: var(--content-bg); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; }
+#view-mincomissoes .mc-modos { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); }
+#view-mincomissoes .mc-modo { border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 700; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
+#view-mincomissoes .mc-modo:hover { color: var(--primary); }
+#view-mincomissoes .mc-modo.on { background: var(--primary); color: #fff; }

@@ -7,7 +7,12 @@
 (function () {
   "use strict";
   let dados = null, carregando = false, erro = false;
-  const filtro = { q: "", status: "", tipo: "", consultor: "" };
+  const filtro = { q: "", status: "", tipo: "", consultor: "", vendedor: "", socio: "" };
+  /* Ganhos de sócio (RPC get_ganhos_socio): a parte do sócio no lucro de TODAS as vendas */
+  let ganhos = null;
+  let modo = "comissoes";
+  try { modo = localStorage.getItem("mc-modo") === "ganhos" ? "ganhos" : "comissoes"; } catch (e) { /* sem armazenamento */ }
+  const temGanhos = () => !!(ganhos && (ganhos.socio_pct != null || (ganhos.socios || []).length > 0));
   /* ADM/Financeiro/Sócio: veem as linhas de todos os consultores (com filtro por consultor), sem precisar trocar a visão */
   const modoGestor = () => !!(typeof session !== "undefined" && session && session.role !== "Consultor");
 
@@ -66,18 +71,39 @@
     if (carregando) return;
     carregando = true; erro = false;
     const args = modoGestor() ? { p_todos: true } : (typeof viewAs !== "undefined" && viewAs.active && viewAs.userId ? { p_consultor: viewAs.userId } : {});
-    const { data, error } = await supabase.rpc("get_minhas_comissoes", args);
+    const [rc, rg] = await Promise.all([
+      supabase.rpc("get_minhas_comissoes", args),
+      supabase.rpc("get_ganhos_socio", filtro.socio ? { p_socio: filtro.socio } : {}),
+    ]);
     carregando = false;
-    if (error) { console.error("Minhas comissões:", error); erro = true; dados = null; }
-    else dados = data;
+    if (rc.error) { console.error("Minhas comissões:", rc.error); erro = true; dados = null; }
+    else dados = rc.data;
+    ganhos = rg.error ? null : rg.data;
+    if (rg.error) console.warn("Ganhos de sócio:", rg.error);
     desenhar();
   }
+  async function recarregarGanhos() {
+    const rg = await supabase.rpc("get_ganhos_socio", filtro.socio ? { p_socio: filtro.socio } : {});
+    ganhos = rg.error ? null : rg.data;
+    desenhar();
+  }
+
+  const ICO = {
+    ok: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/></svg>',
+    search: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    down: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
+    info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'
+  };
 
   function desenhar() {
     const root = document.getElementById("mc-root");
     if (!root) return;
     if (erro) { root.innerHTML = '<p class="muted-note">Não foi possível carregar suas comissões agora. Tente atualizar a página.</p>'; return; }
     if (!dados) { root.innerHTML = '<p class="muted-note">Carregando…</p>'; return; }
+    if (modo === "ganhos" && temGanhos()) { desenharGanhos(root); return; }
     const todasSemPeriodo = linhas();
     /* abas de Ano/Mês (mesmo filtro do Financeiro), pela data da venda */
     const periodoOn = typeof finPerActive === "function" && finPerActive("mincom");
@@ -101,15 +127,6 @@
 
     const gestor = modoGestor();
     const consultores = gestor ? Array.from(new Map(todasSemPeriodo.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
-    const ICO = {
-      ok: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
-      clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-      cal: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
-      wallet: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/></svg>',
-      search: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
-      down: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
-      info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'
-    };
     const card = (cls, ico, rot, val, sub, n) => `<div class="mc-card ${cls}"><div class="mc-card-top"><span class="mc-ico">${ico}</span><span class="mc-card-label">${rot}</span>${n != null ? `<span class="mc-count">${n}</span>` : ""}</div><div class="mc-card-val">${val}</div><div class="mc-card-sub">${sub || "&nbsp;"}</div></div>`;
     const cores = ["#3167a1", "#0f9d8a", "#8b5cf6", "#e2733d", "#d6457a", "#4f7cff", "#7a8b2c"];
     const avatar = nome => {
@@ -143,6 +160,7 @@
     const chips = [["", "Todas", todas.length], ["liberada", "Liberada", cont("liberada")], ["prevista", "Prevista", cont("prevista")], ["retida", "Retida", cont("retida")], ["calculo", "Em cálculo", cont("calculo")], ["paga", "Paga", cont("paga")], ["socio", "Sócio", cont("socio")]]
       .map(([v, r, n]) => `<button type="button" class="mc-chip ${filtro.status === v ? "on" : ""}" data-mc-status="${v}">${r}<span>${n}</span></button>`).join("");
     root.innerHTML = `
+      ${modosHtml()}
       <div class="mc-cards">
         ${card("c-ok", ICO.ok, "Liberada a receber", money(soma(liberadas)), `Próximo pagamento: <b>${dmy(prox)}</b>`, liberadas.length)}
         ${card("c-wait", ICO.clock, "Prevista / retida", money(soma(previstas)), "Depende do cliente ou da escola", previstas.length)}
@@ -182,10 +200,108 @@
     root._lista = lista;
   }
 
+  const SVG_PERC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>';
+  const SVG_TREND = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
+  const SVG_OK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  const SVG_CLOCK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+
+  function modosHtml() {
+    if (!temGanhos()) return "";
+    const nome = modoGestor() ? "Comissões por consultor" : "Minhas comissões";
+    return `<div class="mc-modos"><button type="button" class="mc-modo ${modo === "comissoes" ? "on" : ""}" data-mc-modo="comissoes">${nome}</button><button type="button" class="mc-modo ${modo === "ganhos" ? "on" : ""}" data-mc-modo="ganhos">Ganhos de sócio</button></div>`;
+  }
+
+  /* sócios para o seletor (ADM/Financeiro/Sócio): um por percentual, preferindo o nome curto (Erik tem dois logins) */
+  function sociosParaSeletor() {
+    const m = new Map();
+    (ganhos.socios || []).forEach(x => {
+      const cur = m.get(String(x.pct));
+      if (!cur || (/^[^.@]+$/.test(x.nome) && !/^[^.@]+$/.test(cur.nome))) m.set(String(x.pct), x);
+    });
+    return Array.from(m.values()).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+  }
+
+  function desenharGanhos(root) {
+    const pct = Number(ganhos.socio_pct) || 0;
+    const todasG = (ganhos.linhas || []);
+    const q = filtro.q.trim().toLowerCase();
+    const filtradas = todasG.filter(l =>
+      (typeof finPerOk !== "function" || finPerOk("mincom", l.data)) &&
+      (!filtro.vendedor || (filtro.vendedor === "__none" ? !l.vendedor_id : l.vendedor_id === filtro.vendedor)) &&
+      (!q || String(l.aluno || "").toLowerCase().includes(q)));
+    const calc = filtradas.filter(l => l.net_lancado);
+    const soma = (arr, k) => Math.round(arr.reduce((a, l) => a + (Number(l[k]) || 0), 0) * 100) / 100;
+    const vendedores = Array.from(new Map(todasG.filter(l => l.vendedor_id).map(l => [l.vendedor_id, l.vendedor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    const temSemVend = todasG.some(l => !l.vendedor_id);
+    const socios = modoGestor() ? sociosParaSeletor() : [];
+    const cores = ["#3167a1", "#0f9d8a", "#8b5cf6", "#e2733d", "#d6457a", "#4f7cff", "#7a8b2c"];
+    const avatar = nome => {
+      const n = String(nome || "?").trim();
+      const ini = n.split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase() || "?";
+      let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      return `<span class="mc-av" style="background:${cores[h % cores.length]}">${esc(ini)}</span>`;
+    };
+    const card = (cls, ico, rot, val, sub, n) => `<div class="mc-card ${cls}"><div class="mc-card-top"><span class="mc-ico">${ico}</span><span class="mc-card-label">${rot}</span>${n != null ? `<span class="mc-count">${n}</span>` : ""}</div><div class="mc-card-val">${val}</div><div class="mc-card-sub">${sub || "&nbsp;"}</div></div>`;
+    const linhaG = l => `<tr>
+        <td class="mc-date">${dmy(new Date(l.data))}</td>
+        <td class="mc-cli">${typeof leadLink === "function" ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno)}</td>
+        <td class="mc-esc">${esc(l.escola || "—")}</td>
+        <td><span class="mc-cons">${avatar(l.vendedor)}<span>${esc(l.vendedor || "Sem consultor")}</span></span></td>
+        <td class="mc-num">${money(l.valor)}</td>
+        <td class="mc-num">${l.net_lancado ? money(l.lucro) : '<span class="mc-dim">—</span>'}</td>
+        <td class="mc-num mc-com">${l.net_lancado ? money(l.parte) : '<span class="mc-dim" title="Definido quando o Net da escola for lançado na Partilha por venda">A definir</span>'}</td>
+        <td>${l.net_lancado ? '<span class="mc-pill k-liberada"><i></i>Calculado</span>' : '<span class="mc-pill k-calculo"><i></i>Aguardando Net</span><div class="mc-nota">O financeiro precisa lançar o Net da escola</div>'}</td>
+      </tr>`;
+    root.innerHTML = `
+      ${modosHtml()}
+      <div class="mc-cards">
+        ${card("c-ok", SVG_PERC, "Minha parte (" + pct + "%)", money(soma(calc, "parte")), "Sobre o lucro das vendas já calculadas", calc.length)}
+        ${card("c-month", SVG_TREND, "Lucro das vendas", money(soma(calc, "lucro")), "Base da divisão de todas as vendas calculadas")}
+        ${card("c-total", SVG_OK, "Vendas calculadas", String(calc.length), "Com o Net da escola lançado")}
+        ${card("c-wait", SVG_CLOCK, "Aguardando Net", String(filtradas.length - calc.length), "Entram assim que o Net for lançado")}
+      </div>
+      <details class="mc-info"><summary>${ICO.info}<span>Como a minha parte é calculada</span></summary>
+        <ul>
+          <li><b>Sócio:</b> você não recebe comissão de consultor. Recebe <b>${pct}%</b> do <b>lucro de cada venda</b>, de todos os consultores, nas vendas fechadas a partir de 01/11/2026.</li>
+          <li><b>Lucro da venda:</b> ganho da Peregrinos no curso, na acomodação e na passagem, já descontados os custos e as comissões das consultoras, mais a sobra do curso.</li>
+          <li><b>Divisão do lucro:</b> 30% caixa reserva, 30% Caio e 40% Erik.</li>
+        </ul>
+      </details>
+      <div class="mc-panel">
+        <div class="mc-tools">
+          <label class="mc-search">${ICO.search}<input type="search" id="mc-q" placeholder="Buscar cliente…" value="${esc(filtro.q)}"></label>
+          <select id="mc-vendedor" class="mc-sel"><option value="">Todos os vendedores</option>${vendedores.map(([id, n]) => `<option value="${esc(id)}" ${filtro.vendedor === id ? "selected" : ""}>${esc(n)}</option>`).join("")}${temSemVend ? `<option value="__none" ${filtro.vendedor === "__none" ? "selected" : ""}>Sem consultor</option>` : ""}</select>
+          ${socios.length > 1 ? `<select id="mc-socio" class="mc-sel" title="Ver os ganhos de qual sócio">${socios.map(x => `<option value="${esc(x.id)}" ${Number(x.pct) === pct ? "selected" : ""}>Ganhos de ${esc(x.nome)} (${Number(x.pct)}%)</option>`).join("")}</select>` : ""}
+          <span class="mc-grow"></span>
+          <button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
+        </div>
+        <div class="mc-per" data-fin-per="mincom"></div>
+        <div class="mc-scroll"><table class="mc-table" id="mc-table">
+          <thead><tr><th>Data</th><th>Cliente</th><th>Escola</th><th>Vendedor</th><th class="r">Valor da venda</th><th class="r">Lucro da venda</th><th class="r">Minha parte (${pct}%)</th><th>Situação</th></tr></thead>
+          <tbody>${filtradas.map(linhaG).join("")}</tbody>
+          <tfoot><tr><td colspan="6">${filtradas.length} venda(s)</td><td class="r mc-com">${money(soma(calc, "parte"))}</td><td></td></tr></tfoot>
+        </table></div>
+        ${filtradas.length === 0 ? '<div class="mc-empty">Nenhuma venda encontrada com esses filtros.</div>' : ""}
+      </div>`;
+    if (typeof finPerMount === "function") finPerMount("mincom", todasG.map(l => l.data));
+    root._listaG = filtradas;
+  }
+
   function exportar() {
     const root = document.getElementById("mc-root");
-    const lista = (root && root._lista) || [];
     const campo = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+    if (modo === "ganhos" && temGanhos()) {
+      const g = (root && root._listaG) || [];
+      const rowsG = [["Data da venda", "Cliente", "Escola", "Vendedor", "Valor da venda", "Lucro da venda", "Minha parte (" + (Number(ganhos.socio_pct) || 0) + "%)", "Situação"]]
+        .concat(g.map(l => [dmy(new Date(l.data)), l.aluno, l.escola || "", l.vendedor || "Sem consultor", l.valor, l.net_lancado ? l.lucro : "", l.net_lancado ? l.parte : "", l.net_lancado ? "Calculado" : "Aguardando Net"]));
+      const csvG = "\ufeff" + rowsG.map(r => r.map(campo).join(";")).join("\r\n");
+      const aG = document.createElement("a");
+      aG.href = URL.createObjectURL(new Blob([csvG], { type: "text/csv;charset=utf-8" }));
+      aG.download = "ganhos-de-socio.csv";
+      document.body.appendChild(aG); aG.click(); aG.remove();
+      return;
+    }
+    const lista = (root && root._lista) || [];
     const rows = [["Data da venda", "Consultor", "Cliente", "Escola", "Tipo", "Valor da venda", "%", "Minha comissão", "Cliente já pagou", "Situação", "Observação"]]
       .concat(lista.map(l => [dmy(new Date(l.data)), l.consultor || "Sem consultor", l.aluno, l.escola || "", l.tipo === "acomodacao" ? "Acomodação" : "Curso", l.valor, l.pct == null ? "" : l.pct, l.sem_comissao ? (l.participacao != null ? l.participacao : "") : (l.comissao == null ? "" : l.comissao), l.tipo === "curso" ? l.cliente_pago : "", l.sit.rotulo, l.sit.nota]));
     const csv = "﻿" + rows.map(r => r.map(campo).join(";")).join("\r\n");
@@ -202,11 +318,20 @@
     if (!e.target) return;
     if (e.target.id === "mc-consultor") { filtro.consultor = e.target.value; desenhar(); }
     if (e.target.id === "mc-tipo") { filtro.tipo = e.target.value; desenhar(); }
+    if (e.target.id === "mc-vendedor") { filtro.vendedor = e.target.value; desenhar(); }
+    if (e.target.id === "mc-socio") { filtro.socio = e.target.value; recarregarGanhos(); }
   });
   document.addEventListener("click", e => {
     const t = e.target && e.target.closest ? e.target : null;
     if (!t) return;
     if (t.closest("#mc-export")) { exportar(); return; }
+    const md = t.closest("[data-mc-modo]");
+    if (md) {
+      modo = md.getAttribute("data-mc-modo") === "ganhos" ? "ganhos" : "comissoes";
+      try { localStorage.setItem("mc-modo", modo); } catch (err) { /* sem armazenamento */ }
+      desenhar();
+      return;
+    }
     const ch = t.closest("[data-mc-status]");
     if (ch) { filtro.status = ch.getAttribute("data-mc-status"); desenhar(); }
   });
