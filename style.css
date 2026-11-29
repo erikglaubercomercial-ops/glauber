@@ -3953,3 +3953,4 @@ html.pv-modal-open { overflow: hidden; }
 #view-mincomissoes .mc-per .fin-ov-periods select { border-radius: 999px; padding: 6px 12px; }
 #view-mincomissoes .mc-per .fin-ov-tab { padding: 5px 11px; font-size: 12px; font-weight: 600; }
 #view-mincomissoes .mc-per .filter-inline { font-weight: 600; }
+#view-mincomissoes .mc-pill.k-socio { background: #f1ecfc; color: #7c5cd6; }
