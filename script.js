@@ -770,8 +770,24 @@ function advanceLeadPipelineStage(leadId) {
   if (deal) advanceDealToContato(deal);
 }
 
+/* O Supabase devolve no máximo 1.000 linhas por busca. Esta função busca em páginas e junta tudo
+   (ordem desempatada por id para nenhuma linha se repetir ou sumir entre as páginas). */
+async function fetchAllRows(table, orderCol) {
+  const size = 1000;
+  let from = 0;
+  const all = [];
+  for (;;) {
+    const { data, error } = await supabase.from(table).select("*")
+      .order(orderCol, { ascending: false }).order("id", { ascending: true }).range(from, from + size - 1);
+    if (error) return { data: null, error };
+    all.push(...(data || []));
+    if (!data || data.length < size) break;
+    from += size;
+  }
+  return { data: all, error: null };
+}
 async function loadDeals() {
-  const { data, error } = await supabase.from("deals").select("*").order("created_at", { ascending: false });
+  const { data, error } = await fetchAllRows("deals", "created_at");
   if (error) { console.error("Erro ao carregar pipeline:", error); return []; }
   return (await viewAsScopeRows("deals", data)).map(dealFromDb);
 }
@@ -1655,7 +1671,7 @@ function leadToDb(l) {
 }
 
 async function loadLeads() {
-  const { data, error } = await supabase.from("leads").select("*").order("created_at", { ascending: false });
+  const { data, error } = await fetchAllRows("leads", "created_at");
   if (error) { console.error("Erro ao carregar leads:", error); return []; }
   return (await viewAsScopeRows("leads", data)).map(leadFromDb);
 }
