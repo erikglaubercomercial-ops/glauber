@@ -73,14 +73,17 @@
     if (!root) return;
     if (erro) { root.innerHTML = '<p class="muted-note">Não foi possível carregar suas comissões agora. Tente atualizar a página.</p>'; return; }
     if (!dados) { root.innerHTML = '<p class="muted-note">Carregando…</p>'; return; }
-    const todas = linhas();
+    const todasSemPeriodo = linhas();
+    /* abas de Ano/Mês (mesmo filtro do Financeiro), pela data da venda */
+    const periodoOn = typeof finPerActive === "function" && finPerActive("mincom");
+    const todas = typeof finPerOk === "function" ? todasSemPeriodo.filter(l => finPerOk("mincom", l.data)) : todasSemPeriodo;
     const prox = proximoPagamento(new Date());
     const agora = new Date();
     const doMes = l => l.sit.key === "paga" && l.pago_em && new Date(l.pago_em).getMonth() === agora.getMonth() && new Date(l.pago_em).getFullYear() === agora.getFullYear();
     const soma = (arr) => Math.round(arr.reduce((a, l) => a + (Number(l.comissao) || 0), 0) * 100) / 100;
     const liberadas = todas.filter(l => l.sit.key === "liberada");
     const previstas = todas.filter(l => l.sit.key === "prevista" || l.sit.key === "retida");
-    const recebidoMes = todas.filter(doMes);
+    const recebidoMes = periodoOn ? todas.filter(l => l.sit.key === "paga") : todas.filter(doMes);
     const recebidoTotal = todas.filter(l => l.sit.key === "paga");
 
     const q = filtro.q.trim().toLowerCase();
@@ -91,7 +94,7 @@
       (!q || String(l.aluno || "").toLowerCase().includes(q)));
 
     const gestor = modoGestor();
-    const consultores = gestor ? Array.from(new Map(todas.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
+    const consultores = gestor ? Array.from(new Map(todasSemPeriodo.filter(l => l.consultor_id).map(l => [l.consultor_id, l.consultor || "—"])).entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
     const ICO = {
       ok: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
       clock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -138,8 +141,9 @@
       <div class="mc-cards">
         ${card("c-ok", ICO.ok, "Liberada a receber", money(soma(liberadas)), `Próximo pagamento: <b>${dmy(prox)}</b>`, liberadas.length)}
         ${card("c-wait", ICO.clock, "Prevista / retida", money(soma(previstas)), "Depende do cliente ou da escola", previstas.length)}
-        ${card("c-month", ICO.cal, "Recebido no mês", money(soma(recebidoMes)), "Comissões pagas neste mês", recebidoMes.length)}
-        ${card("c-total", ICO.wallet, "Recebido (total)", money(soma(recebidoTotal)), "Desde o início", recebidoTotal.length)}
+        ${periodoOn
+          ? card("c-month", ICO.cal, "Recebido no período", money(soma(recebidoMes)), "Vendas do período já pagas", recebidoMes.length) + card("c-total", ICO.wallet, "Total do período", money(soma(todas)), "Todas as comissões das vendas do período", todas.length)
+          : card("c-month", ICO.cal, "Recebido no mês", money(soma(recebidoMes)), "Comissões pagas neste mês", recebidoMes.length) + card("c-total", ICO.wallet, "Recebido (total)", money(soma(recebidoTotal)), "Desde o início", recebidoTotal.length)}
       </div>
       <details class="mc-info"><summary>${ICO.info}<span>Como a comissão é liberada e paga</span></summary>
         <ul>
@@ -160,6 +164,7 @@
           <span class="mc-grow"></span>
           <button type="button" class="mc-export" id="mc-export">${ICO.down}<span>Exportar CSV</span></button>
         </div>
+        <div class="mc-per" data-fin-per="mincom"></div>
         <div class="mc-chips">${chips}</div>
         <div class="mc-scroll"><table class="mc-table" id="mc-table">
           <thead><tr><th>Data</th>${gestor ? "<th>Consultor</th>" : ""}<th>Cliente</th><th>Escola</th><th>Tipo</th><th class="r">Valor</th><th class="r">%</th><th class="r">Comissão</th><th>Cliente pagou</th><th>Situação</th></tr></thead>
@@ -168,6 +173,7 @@
         </table></div>
         ${lista.length === 0 ? '<div class="mc-empty">Nenhuma comissão encontrada com esses filtros.</div>' : ""}
       </div>`;
+    if (typeof finPerMount === "function") finPerMount("mincom", todasSemPeriodo.map(l => l.data));
     root._lista = lista;
   }
 
@@ -200,6 +206,7 @@
     if (ch) { filtro.status = ch.getAttribute("data-mc-status"); desenhar(); }
   });
 
+  if (typeof FIN_PER_RERENDER !== "undefined") FIN_PER_RERENDER.mincom = desenhar;
   window.renderMinhasComissoes = function () {
     if (modoGestor()) {
       const t = document.getElementById("view-title"); if (t) t.textContent = "Comissões por consultor";
