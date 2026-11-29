@@ -1,4 +1,4 @@
--- MIGRAÇÃO 151 — Tela "Minhas comissões" do consultor.
+-- MIGRAÇÃO 151 (+ enviado_escola: libera só com 500 € pagos pelo aluno E valor enviado à escola) — Tela "Minhas comissões" do consultor.
 -- get_minhas_comissoes(): devolve só as linhas do próprio consultor (ou, para quem tem o módulo Financeiro,
 -- as de p_consultor). Não expõe custo, lucro, Net, divisão com sócios nem comissão de outros.
 create or replace function public.get_minhas_comissoes(p_consultor uuid default null)
@@ -23,7 +23,8 @@ begin
         'tipo','curso','id',c.id,'aluno',c.deal_name,'lead_id',d.lead_id,
         'data',coalesce(d.closed_at,c.created_at),'valor',c.deal_value,'pct',c.percentage,'comissao',c.amount,
         'status',case when c.status='Pago' then 'Pago' else 'Pendente' end,'pago_em',c.paid_at,
-        'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas) x
+        'cliente_pago',rp.pago,'parcelas',rp.total,'parcelas_pagas',rp.pagas,
+        'enviado_escola',coalesce((select sum(st.amount) from school_transfers st join enrollments en on en.id=st.enrollment_id where en.lead_id=d.lead_id),0)) x
       from commissions c
       left join deals d on d.id = c.deal_id
       left join lateral (select coalesce(sum(r.amount) filter (where r.paid),0) pago, count(*) total, count(*) filter (where r.paid) pagas

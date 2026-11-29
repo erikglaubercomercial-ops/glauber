@@ -1,7 +1,7 @@
 /* Minhas comissões — planilha de acompanhamento do consultor (só leitura).
    Dados: RPC get_minhas_comissoes (o banco devolve apenas as linhas do próprio consultor; sem custo, lucro ou divisão com sócios).
    Regras mostradas:
-   • Comissão do curso: liberada quando o cliente já pagou o mínimo (commission_settings.release_min_paid, hoje € 500).
+   • Comissão do curso: liberada quando o cliente já pagou o mínimo (commission_settings.release_min_paid, hoje € 500) E o valor da escola foi enviado/pago.
    • Comissão da acomodação: liberada com o custo informado, o custo enviado e o curso quitado pelo cliente.
    • Pagamento quinzenal: dia 15 e último dia útil do mês. */
 (function () {
@@ -41,9 +41,12 @@
       if (!l.custo_enviado) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Libera quando o custo for enviado ao fornecedor" };
       return { key: "liberada", rotulo: "Liberada", cls: "badge-good", nota: "" };
     }
+    /* curso: só libera com o aluno tendo pago o mínimo E o valor da escola registrado como enviado */
     const pago = Number(l.cliente_pago) || 0;
-    if (pago + 0.005 >= min) return { key: "liberada", rotulo: "Liberada", cls: "badge-good", nota: "" };
-    return { key: "prevista", rotulo: "Prevista", cls: "badge-warn", nota: "Libera quando o cliente pagar " + money(min) + " (faltam " + money(min - pago) + ")" };
+    const escola = (Number(l.enviado_escola) || 0) > 0;
+    if (pago + 0.005 < min) return { key: "prevista", rotulo: "Prevista", cls: "badge-warn", nota: "Libera quando o cliente pagar " + money(min) + " (faltam " + money(min - pago) + ")" + (escola ? "" : " e o valor da escola for pago") };
+    if (!escola) return { key: "retida", rotulo: "Retida", cls: "badge-warn", nota: "Cliente já pagou o mínimo; libera quando o valor da escola for pago" };
+    return { key: "liberada", rotulo: "Liberada", cls: "badge-good", nota: "" };
   }
 
   function linhas() {
@@ -111,7 +114,7 @@
         ${card("Recebido no mês", money(soma(recebidoMes)), "")}
         ${card("Recebido (total)", money(soma(recebidoTotal)), "")}
       </div>
-      <p class="muted-note" style="margin:6px 2px 12px;">Pagamentos quinzenais: dia 15 e último dia útil do mês. A comissão do curso é liberada quando o cliente paga ${money(dados.min_pago)}; a da acomodação, quando o cliente quita o curso e o custo é enviado.</p>
+      <p class="muted-note" style="margin:6px 2px 12px;">Pagamentos quinzenais: dia 15 e último dia útil do mês. A comissão do curso é liberada quando o cliente paga ${money(dados.min_pago)} <b>e</b> o valor da escola é pago (se um dos dois faltar, não libera); a da acomodação, quando o cliente quita o curso e o custo é enviado.</p>
       <div class="card">
         <div class="mc-filtros">
           <input type="search" id="mc-q" placeholder="Buscar cliente…" value="${esc(filtro.q)}">

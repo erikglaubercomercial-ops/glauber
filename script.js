@@ -7202,7 +7202,7 @@ function renderCommissions() {
       <td class="cell-muted">${c.percentage}%</td>
       <td class="cell-primary">${currency(c.amount)}</td>
       ${divTd(spSocio, dealSocio, "caixa")}${divTd(spSocio, dealSocio, "caio")}${divTd(spSocio, dealSocio, "erik")}
-      <td class="cell-muted">${c.status === "Pago" ? "—" : (rel.released ? `<span class="badge badge-good">${escapeHtml(t("fin.releasedYes"))}</span>` : `<span class="badge badge-warn" title="${escapeHtml(t("fin.releasedWait"))}">${escapeHtml(t("fin.releasedWaitShort"))}</span>`)}</td>
+      <td class="cell-muted">${c.status === "Pago" ? "—" : (rel.released ? `<span class="badge badge-good">${escapeHtml(t("fin.releasedYes"))}</span>` : `<span class="badge badge-warn" title="${escapeHtml(commissionWaitReason(rel))}">${escapeHtml(rel.clientOk ? t("fin.releasedWaitShort") : "Aguardando cliente")}</span>`)}</td>
       <td><span class="badge ${c.status === "Pago" ? "badge-good" : "badge-warn"}">${escapeHtml(statusLabel(c.status))}</span></td>
       <td class="cell-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="toggle-status" data-id="${c.id}">${c.status === "Pago" ? t("fin.markPending") : t("fin.markPaid")}</button></td>
     `;
@@ -7219,11 +7219,21 @@ function renderCommissions() {
 }
 
 /* matrícula realizada? = já há valor enviado à escola (Financeiro › Envios para escolas) para a matrícula do lead; libera a comissão do consultor */
+function commissionWaitReason(rel) {
+  const falta = [];
+  if (!rel.clientOk) falta.push(`o aluno pagar ${currency(rel.min)} (pagou ${currency(rel.paid)})`);
+  if (!rel.schoolOk) falta.push("registrar o valor da escola como enviado (Financeiro › Envios para escolas)");
+  return "Libera quando: " + falta.join(" e ") + ".";
+}
 function commissionRelease(dealId) {
   const leadId = leadIdOfDeal(dealId);
   const ids = new Set(enrollments.filter(e => leadId && e.leadId === leadId).map(e => e.id));
   const sent = schoolTransfers.filter(st => ids.has(st.enrollmentId)).reduce((s, st) => s + (Number(st.amount) || 0), 0);
-  return { released: sent > 0, sent };
+  /* libera só com as DUAS condições: aluno pagou o mínimo (hoje € 500) E o valor da escola foi registrado como enviado */
+  const paid = receivables.filter(r => r.dealId === dealId && r.paid).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const min = Number(commissionSettings.releaseMinPaid) || 0;
+  const clientOk = paid + 0.005 >= min, schoolOk = sent > 0;
+  return { released: clientOk && schoolOk, sent, paid, min, clientOk, schoolOk };
 }
 
 /* cliente quitou o valor total do curso? (soma das parcelas pagas >= valor do negócio). A comissão do consultor sobre a acomodação fica retida até isso. */
@@ -7573,7 +7583,7 @@ document.getElementById("fin-commissions-tbody").addEventListener("click", async
   if (!c) return;
   if (c.status !== "Pago") {
     const rel = commissionRelease(c.dealId);
-    if (!rel.released) { alert(t("fin.commissionNotReleased")); return; }
+    if (!rel.released) { alert("Comissão ainda não liberada. " + commissionWaitReason(rel)); return; }
   }
   c.status = c.status === "Pago" ? "Pendente" : "Pago";
   c.paidAt = c.status === "Pago" ? Date.now() : null;
