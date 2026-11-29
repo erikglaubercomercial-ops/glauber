@@ -8117,12 +8117,18 @@ function adSpendBRL(a) {
   if (a.currency === "BRL") return round2(a.amountOrig ?? a.amount);
   return a.fxRate ? round2(a.amount * a.fxRate) : null;
 }
-/* o gasto como foi digitado, e o valor convertido ao lado (na outra moeda) */
-function adSpendRealizado(a) { return a.currency === "BRL" ? brlFormat(a.amountOrig) : currency(a.amountOrig ?? a.amount); }
-function adSpendConvertido(a) {
-  if (a.currency === "BRL") return a.fxRate ? currency(a.amount) : "câmbio não informado";
+/* uma coluna por moeda: o valor digitado fica em destaque, o convertido em cinza (sem câmbio, a coluna do real mostra "—") */
+function adSpendCellReal(a) {
+  if (a.currency === "BRL") return `<td class="cell-primary">${brlFormat(a.amountOrig ?? a.amount)}</td>`;
   const brl = adSpendBRL(a);
-  return brl == null ? "câmbio não informado" : brlFormat(brl);
+  return brl == null
+    ? `<td class="cell-muted" title="Câmbio não informado">—</td>`
+    : `<td class="cell-muted">${brlFormat(brl)}</td>`;
+}
+function adSpendCellEuro(a) {
+  return a.currency === "BRL"
+    ? `<td class="cell-muted">${currency(a.amount)}</td>`
+    : `<td class="cell-primary">${currency(a.amountOrig ?? a.amount)}</td>`;
 }
 function renderAdSpendTotals(list) {
   const eur = round2(list.reduce((s, a) => s + (Number(a.amount) || 0), 0));
@@ -8145,8 +8151,8 @@ function renderAdSpend() {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td class="cell-primary">${escapeHtml(a.channel)}</td>
-      <td class="cell-primary">${adSpendRealizado(a)}</td>
-      <td class="cell-muted">${adSpendConvertido(a)}</td>
+      ${adSpendCellReal(a)}
+      ${adSpendCellEuro(a)}
       <td class="cell-muted">${formatDate(a.spendDate)}</td>
       <td class="cell-muted">${escapeHtml(a.notes || "—")}</td>
       <td class="cell-actions">›</td>
