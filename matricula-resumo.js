@@ -1,73 +1,130 @@
-/* Matrícula: "Dados para a escola" — mostra todos os dados da matrícula juntos, organizados num só texto
-   (em inglês ou português) para copiar e colar no e-mail da escola.
-   • Só leitura: lê o que está na janela da matrícula agora (inclusive alterações ainda não salvas) e não grava nada.
-   • O texto sai em inglês por padrão (os e-mails para as escolas são em inglês); a escolha de idioma fica lembrada.
-   • Depende de script.js/i18n.js: t(), currentEnrollmentForPassport() e dos campos enr-field-* da janela da matrícula. */
+/* Matrícula: "Dados para a escola" — e-mail pré-montado para a escola, com os dados do aluno e o nome da escola já preenchidos,
+   pronto para copiar e colar (em inglês ou português).
+   • Só leitura do sistema: lê o que está na janela da matrícula agora (inclusive alterações ainda não salvas) e não grava nada na matrícula.
+   • O e-mail sai em inglês por padrão (as escolas são estrangeiras); a escolha de idioma e o nome da assinatura ficam lembrados neste navegador.
+   • O texto pode ser ajustado à mão antes de copiar (trocar o idioma ou a assinatura refaz o texto do zero).
+   • Depende de script.js/i18n.js: t(), currentEnrollmentForPassport(), session e dos campos enr-field-* da janela da matrícula. */
 (function () {
   "use strict";
   const $ = id => document.getElementById(id);
   const LANG_KEY = "enr-summary-lang";
+  const SIGN_KEY = "enr-summary-sign";
   let lang = "en";
   try { const l = localStorage.getItem(LANG_KEY); if (l === "pt" || l === "en") lang = l; } catch (e) { /* sem armazenamento */ }
 
+  /* textos do e-mail: o modelo é o e-mail que a equipe já mandava para as escolas */
   const TXT = {
     en: {
-      student: "STUDENT", passport: "PASSPORT", address: "ADDRESS IN BRAZIL", course: "COURSE",
-      name: "Full name", birth: "Date of birth", email: "E-mail", phone: "Phone", emergency: "Emergency contact", cpf: "CPF (Brazilian ID)",
-      passNum: "Passport number", passIssue: "Issue date", passExpiry: "Expiry date", passFile: "Passport copy",
-      passFileYes: "uploaded (attach it to the e-mail)", passFileNo: "not uploaded yet",
-      street: "Street", complement: "Complement", neighborhood: "Neighborhood", city: "City", state: "State", country: "Country", countryName: "Brazil", zip: "ZIP code",
-      school: "School", shift: "Shift", fee: "Course fee", arrival: "Arrival date", start: "Course start date",
+      greet: escola => `Dear ${escola ? escola + " " : ""}team,`,
+      hope: "I hope this email finds you well.",
+      anexos: temPassaporte => temPassaporte
+        ? "the proof of payment for the enrollment fee and a copy of the passport"
+        : "the proof of payment for the enrollment fee",
+      intro: (anexos, nome) => `Please find attached ${anexos} for our student, ${nome}, from Peregrinos Intercâmbio.`,
+      below: "Below are the student's registration details for your records so we can proceed with the enrollment process:",
+      name: "Full Name", birth: "Date of Birth", nationality: "Nationality", nationalityValue: "Brazilian", cpf: "Tax ID (CPF)",
+      passport: "Passport", passAttached: "Attached", passNo: "No.", passExpires: "expires", passMissing: "— (not uploaded yet)",
+      email: "Email", phone: "Phone", address: "Address", zip: "ZIP Code", country: "Brazil", emergency: "Emergency Contact",
+      closing: "Please let me know if you need any further information or additional documentation to issue the enrollment letters or confirm the student's placement.",
+      regards: "Kind regards,", signPlaceholder: "[Your name]", agency: "Peregrinos Intercâmbio",
     },
     pt: {
-      student: "ALUNO", passport: "PASSAPORTE", address: "ENDEREÇO NO BRASIL", course: "CURSO",
-      name: "Nome completo", birth: "Data de nascimento", email: "E-mail", phone: "Telefone", emergency: "Contato de emergência", cpf: "CPF",
-      passNum: "Número do passaporte", passIssue: "Data de expedição", passExpiry: "Validade", passFile: "Cópia do passaporte",
-      passFileYes: "enviada (anexar ao e-mail)", passFileNo: "ainda não enviada",
-      street: "Rua", complement: "Complemento", neighborhood: "Bairro", city: "Cidade", state: "Estado", country: "País", countryName: "Brasil", zip: "CEP",
-      school: "Escola", shift: "Turno", fee: "Valor do curso", arrival: "Data de chegada", start: "Data de início de aula",
+      greet: escola => `Prezada equipe${escola ? " da " + escola : ""},`,
+      hope: "Espero que estejam bem.",
+      anexos: temPassaporte => temPassaporte
+        ? "o comprovante de pagamento da taxa de matrícula e a cópia do passaporte"
+        : "o comprovante de pagamento da taxa de matrícula",
+      intro: (anexos, nome) => `Seguem em anexo ${anexos} do(a) nosso(a) aluno(a), ${nome}, da Peregrinos Intercâmbio.`,
+      below: "Abaixo estão os dados de cadastro do aluno, para os registros de vocês, para que possamos dar andamento à matrícula:",
+      name: "Nome completo", birth: "Data de nascimento", nationality: "Nacionalidade", nationalityValue: "Brasileiro(a)", cpf: "CPF",
+      passport: "Passaporte", passAttached: "Anexado", passNo: "Nº", passExpires: "validade", passMissing: "— (ainda não enviado)",
+      email: "E-mail", phone: "Telefone", address: "Endereço", zip: "CEP", country: "Brasil", emergency: "Contato de emergência",
+      closing: "Por favor, avisem se precisarem de mais alguma informação ou documentação para emitir as cartas de matrícula ou confirmar a vaga do aluno.",
+      regards: "Atenciosamente,", signPlaceholder: "[Seu nome]", agency: "Peregrinos Intercâmbio",
     },
   };
 
   const val = id => { const el = $(id); return el ? String(el.value || "").trim() : ""; };
   const dmy = iso => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
-  const money = n => {
-    const x = Number(n);
-    if (!(x > 0)) return "";
-    return "€ " + x.toLocaleString(lang === "pt" ? "pt-BR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
+  const semFimSujo = v => String(v || "").trim().replace(/[\s,;]+$/, "");   /* "Rua X," digitada com vírgula sobrando */
 
-  /* o texto organizado: um bloco por assunto, uma linha por dado; o que falta aparece como "—" para dar para ver o que ainda falta preencher */
+  /* telefone brasileiro no padrão "+55 (61) 99509-9110"; o que não der para reconhecer fica como foi digitado */
+  function foneBR(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^\+/.test(s) && !/^\+\s*55/.test(s)) return s;            /* número de outro país: não mexe */
+    let d = s.replace(/\D/g, "");
+    if (d.length === 12 || d.length === 13) { if (d.startsWith("55")) d = d.slice(2); else return s; }
+    if (d.length === 11) return `+55 (${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `+55 (${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return s;
+  }
+  /* o contato de emergência costuma vir como "Nome 55 11 95608-7646": vira "Nome, +55 (11) 95608-7646" */
+  function emergenciaBR(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const m = s.match(/^(.*?)[\s,;:–-]*((?:\+\s*)?\(?\d[\d\s().-]{7,}\d)\s*$/);
+    if (!m) return s;
+    const nome = m[1].replace(/[\s,;:–-]+$/, "").trim();
+    const fone = foneBR(m[2]);
+    return nome ? `${nome}, ${fone}` : fone;
+  }
+
+  function nomeDaSessao() {
+    const n = typeof session !== "undefined" && session && session.name ? String(session.name).trim() : "";
+    return n && !/[.@\d_]/.test(n) ? n : "";   /* login tipo "fulano.comercial" não serve de assinatura */
+  }
+  function assinaturaGuardada() {
+    try { return localStorage.getItem(SIGN_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  /* o e-mail: segue o modelo da equipe; o que falta preencher aparece como "—" para dar para ver antes de enviar */
   function montar() {
     const T = TXT[lang];
     const enr = typeof currentEnrollmentForPassport === "function" ? currentEnrollmentForPassport() : null;
-    const linha = (rotulo, valor) => `${rotulo}: ${valor || "—"}`;
-    const bloco = (titulo, linhas) => [titulo, ...linhas].join("\n");
-    const street = [val("enr-field-street"), val("enr-field-number")].filter(Boolean).join(", ");
+    const temPassaporte = !!(enr && enr.passportPhotoPath);
+    const escola = val("enr-field-school");
+    const nome = val("enr-field-name") || "—";
+    const ponto = (rotulo, valor) => `* ${rotulo}: ${valor || "—"}`;
+
+    let passaporte;
+    if (temPassaporte) passaporte = T.passAttached;
+    else {
+      const num = val("enr-field-passport-number"), validade = dmy(val("enr-field-passport-expiry"));
+      passaporte = num ? `${T.passNo} ${num}${validade ? ` (${T.passExpires} ${validade})` : ""}` : T.passMissing;
+    }
+
+    const uf = val("enr-field-state").toUpperCase(), cidade = semFimSujo(val("enr-field-city"));
+    const cidadeUf = cidade && uf ? `${cidade}/${uf}` : (cidade || uf);
+    const partes = ["enr-field-street", "enr-field-number", "enr-field-complement", "enr-field-neighborhood"].map(id => semFimSujo(val(id))).filter(Boolean);
+    const cep = val("enr-field-zip");
+    const endereco = partes.length || cidadeUf || cep
+      ? [...partes, cidadeUf, T.country].filter(Boolean).join(", ") + (cep ? ` – ${T.zip}: ${cep}` : "")
+      : "";
+
+    const assinatura = ($("enr-summary-sign") ? $("enr-summary-sign").value.trim() : "") || T.signPlaceholder;
+
     return [
-      bloco(T.student, [
-        linha(T.name, val("enr-field-name")), linha(T.birth, dmy(val("enr-field-birth-date"))),
-        linha(T.email, val("enr-field-email")), linha(T.phone, val("enr-field-phone")),
-        linha(T.emergency, val("enr-field-emergency")), linha(T.cpf, val("enr-field-cpf")),
-      ]),
-      bloco(T.passport, [
-        linha(T.passNum, val("enr-field-passport-number")), linha(T.passIssue, dmy(val("enr-field-passport-issue"))),
-        linha(T.passExpiry, dmy(val("enr-field-passport-expiry"))),
-        linha(T.passFile, enr && enr.passportPhotoPath ? T.passFileYes : T.passFileNo),
-      ]),
-      bloco(T.address, [
-        linha(T.street, street), linha(T.complement, val("enr-field-complement")), linha(T.neighborhood, val("enr-field-neighborhood")),
-        linha(T.city, val("enr-field-city")), linha(T.state, val("enr-field-state").toUpperCase()), linha(T.country, T.countryName),
-        linha(T.zip, val("enr-field-zip")),
-      ]),
-      bloco(T.course, [
-        linha(T.school, val("enr-field-school")), linha(T.shift, val("enr-field-turno")), linha(T.fee, money(val("enr-field-course-value"))),
-        linha(T.arrival, dmy(val("enr-field-arrival"))), linha(T.start, dmy(val("enr-field-class-start"))),
-      ]),
+      T.greet(escola),
+      T.hope,
+      `${T.intro(T.anexos(temPassaporte), nome)}\n${T.below}`,
+      [
+        ponto(T.name, val("enr-field-name")),
+        ponto(T.birth, dmy(val("enr-field-birth-date"))),
+        ponto(T.nationality, T.nationalityValue),
+        ponto(T.cpf, val("enr-field-cpf")),
+        ponto(T.passport, passaporte),
+        ponto(T.email, val("enr-field-email")),
+        ponto(T.phone, foneBR(val("enr-field-phone"))),
+        ponto(T.address, endereco),
+        ponto(T.emergency, emergenciaBR(val("enr-field-emergency"))),
+      ].join("\n"),
+      T.closing,
+      `${T.regards}\n${assinatura}\n${T.agency}`,
     ].join("\n\n") + "\n";
   }
 
-  /* a janela de resumo é criada uma vez e reaproveitada */
+  /* a janela do e-mail é criada uma vez e reaproveitada */
   function garantirJanela() {
     if ($("enr-summary-backdrop")) return;
     const w = document.createElement("div");
@@ -87,8 +144,10 @@
               <button type="button" data-sum-lang="en">English</button>
               <button type="button" data-sum-lang="pt">Português</button>
             </div>
+            <span class="enr-summary-lang-label" id="enr-summary-sign-label"></span>
+            <input type="text" id="enr-summary-sign" class="enr-summary-sign" maxlength="80" autocomplete="off">
           </div>
-          <textarea id="enr-summary-text" class="enr-summary-text" readonly spellcheck="false" rows="24"></textarea>
+          <textarea id="enr-summary-text" class="enr-summary-text" spellcheck="false" rows="26"></textarea>
         </div>
         <div class="modal-actions">
           <div class="spacer"></div>
@@ -107,15 +166,20 @@
       try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* sem armazenamento */ }
       pintar();
     }));
+    /* o nome da assinatura fica lembrado neste navegador e o e-mail se refaz a cada letra */
+    $("enr-summary-sign").addEventListener("input", () => {
+      try { localStorage.setItem(SIGN_KEY, $("enr-summary-sign").value.trim()); } catch (e) { /* sem armazenamento */ }
+      $("enr-summary-text").value = montar();
+    });
     $("enr-summary-copy").addEventListener("click", copiar);
-    /* clicar no texto seleciona tudo, para copiar também à mão */
-    $("enr-summary-text").addEventListener("focus", e => e.target.select());
   }
 
   function pintar() {
     $("enr-summary-title").textContent = t("enr.summaryTitle");
     $("enr-summary-hint").textContent = t("enr.summaryHint");
     $("enr-summary-lang-label").textContent = t("enr.summaryLang");
+    $("enr-summary-sign-label").textContent = t("enr.summarySign");
+    $("enr-summary-sign").placeholder = t("enr.summarySignPh");
     $("enr-summary-close").textContent = t("common.close");
     $("enr-summary-copy").textContent = t("enr.summaryCopy");
     document.querySelectorAll("#enr-summary-backdrop [data-sum-lang]").forEach(b => b.classList.toggle("on", b.getAttribute("data-sum-lang") === lang));
@@ -135,6 +199,7 @@
 
   function abrir() {
     garantirJanela();
+    $("enr-summary-sign").value = assinaturaGuardada() || nomeDaSessao();
     pintar();
     $("enr-summary-backdrop").classList.add("open");
   }

@@ -4058,4 +4058,6 @@ html.pv-modal-open { overflow: hidden; }
 .enr-summary-lang { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .enr-summary-lang button { font-family: inherit; font-size: 13px; font-weight: 700; padding: 6px 14px; border: none; cursor: pointer; background: var(--content-bg); color: var(--text-muted); }
 .enr-summary-lang button.on { background: var(--primary); color: #fff; }
-.enr-summary-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--content-bg); color: var(--text); resize: vertical; white-space: pre; overflow: auto; }
+.enr-summary-modal .modal-actions { padding: 12px 22px 18px; }
+.enr-summary-sign { flex: 1; min-width: 150px; font-family: inherit; font-size: 13.5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); }
+.enr-summary-text { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.55; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--content-bg); color: var(--text); resize: vertical; white-space: pre-wrap; overflow: auto; }
