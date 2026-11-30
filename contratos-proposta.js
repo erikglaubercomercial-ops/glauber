@@ -41,7 +41,20 @@ function proposalPrefill(quote) {
     cep: en ? en.addressZip : "",
     contato_emergencia_nome: en ? (en.emergencyName || "") : "",
     contato_emergencia_telefone: en ? en.emergencyPhone : "",
+    passaporte_expedicao: en ? (en.passportIssueDate || "") : "", passaporte_validade: en ? (en.passportExpiryDate || "") : "",
+    data_chegada: en ? (en.arrivalDate || "") : "",
   };
+}
+
+/* dados do cliente para o contrato em papel: o que o cliente já preencheu no link, completado com o cadastro.
+   Vírgula sobrando no fim de um campo de endereço ("Rua X,") não vira ",," no contrato. */
+function proposalDadosEfetivos(c, quote) {
+  const base = quote ? proposalPrefill(quote) : {};
+  const proprios = {};
+  Object.entries(c.dadosCliente || {}).forEach(([k, v]) => { if (String(v == null ? "" : v).trim()) proprios[k] = v; });
+  const d = { ...base, ...proprios };
+  ["rua", "numero", "complemento", "bairro", "cidade"].forEach(k => { if (typeof d[k] === "string") d[k] = d[k].trim().replace(/[\s,;]+$/, ""); });
+  return d;
 }
 
 function proposalQuoteForDoc(q) {
@@ -81,7 +94,7 @@ async function openProposalForQuote(quote) {
   proposalSetError("");
   document.getElementById("proposal-modal-title").textContent = t("contracts.proposalTitle");
   document.getElementById("proposal-link-row").style.display = "none";
-  ["proposal-print", "proposal-cancel-contract"].forEach(id => { document.getElementById(id).style.display = "none"; });
+  ["proposal-print", "proposal-cancel-contract", "proposal-download-paper", "proposal-upload-signed", "proposal-signedfile-row"].forEach(id => { document.getElementById(id).style.display = "none"; });
   const confirmBtn = document.getElementById("proposal-confirm");
   confirmBtn.style.display = ""; confirmBtn.disabled = true;
   document.getElementById("proposal-pending").style.display = "none";
@@ -157,6 +170,13 @@ async function openProposalManage(contractId) {
   /* excluir (inclusive contrato já assinado): só ADM e Gerente */
   document.getElementById("proposal-delete").style.display = session && ["ADM", "Gerente"].includes(session.role) ? "" : "none";
   document.getElementById("proposal-print").style.display = c.status === "Assinado" ? "" : "none";
+  /* assinatura tradicional: qualquer um baixa o contrato para assinar; marcar como assinado (sobe a cópia) é só ADM e Gerente */
+  document.getElementById("proposal-download-paper").style.display = waiting ? "" : "none";
+  document.getElementById("proposal-upload-signed").style.display = waiting && proposalCanRegisterPaper() ? "" : "none";
+  const copiaRow = document.getElementById("proposal-signedfile-row");
+  const temCopia = c.status === "Assinado" && c.assinaturaTipo === "fisica" && !!c.pdfAssinadoPath;
+  copiaRow.style.display = temCopia ? "flex" : "none";
+  document.getElementById("proposal-signedfile-text").textContent = temCopia ? `📎 ${t("contracts.signedCopyLabel")}` : "";
 
   document.getElementById("proposal-info").innerHTML = proposalInfoHtml([
     [t("contracts.contractNumber"), c.numero],
@@ -165,6 +185,7 @@ async function openProposalManage(contractId) {
     [t("common.value"), currency(c.value)],
     [t("common.status"), statusLabel(c.status)],
     c.status === "Assinado" && c.signerName ? [t("contracts.signedBy"), `${c.signerName}${c.signedAt ? ` · ${new Date(c.signedAt).toLocaleString("pt-BR")}` : ""}`] : null,
+    c.status === "Assinado" && c.assinaturaTipo === "fisica" ? [t("contracts.signedMode"), t("contracts.signedModePaper")] : null,
   ]);
   proposalBackdrop.classList.add("open");
   renderProposalPassport(c);
@@ -589,6 +610,125 @@ document.getElementById("proposal-passport-download").addEventListener("click", 
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = `Passaporte - ${who}.${ext}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+
+/* ---------------- assinatura tradicional (em papel): baixar, assinar à mão, subir a cópia assinada ---------------- */
+const proposalCanRegisterPaper = () => !!(session && ["ADM", "Gerente"].includes(session.role));
+
+/* "Baixar para assinar": o contrato já com os dados do cliente, com linhas de assinatura e data, para salvar em PDF e mandar ao cliente */
+document.getElementById("proposal-download-paper").addEventListener("click", async () => {
+  const c = currentProposalContract();
+  if (!c || c.status !== "Aguardando assinatura") return;
+  proposalSetError("");
+  if (!contractTemplates.length) await loadContractTemplates();
+  const tpl = contractTemplates.find(x => x.id === c.templateId);
+  if (!tpl) { proposalSetError(t("contracts.proposalNoTemplate")); return; }
+  const quote = c.quoteId ? quotes.find(q => q.id === c.quoteId) : null;
+  const dados = proposalDadosEfetivos(c, quote);
+  const qdoc = quote ? proposalQuoteForDoc(quote) : null;
+  const ctx = contratoContexto({ dados, numero: c.numero, cotacao: qdoc });
+  /* só avisa dos campos obrigatórios (passaporte e complemento podem ficar em branco) */
+  const faltam = contratoPendentes(tpl.html, ctx).filter(k => CONTRATO_CAMPOS.some(f => `cliente.${f.key}` === k && !f.optional));
+  if (faltam.length && !confirm(`${t("contracts.paperMissing")}\n\n${faltam.map(proposalFieldLabel).join(", ")}\n\n${t("contracts.paperMissingAsk")}`)) return;
+  const quem = String(dados.nome || (quote && quote.client) || "cliente").replace(/[\\/:*?"<>|]+/g, " ").trim();
+  const html = contratoMontarDocumento({ templateHtml: tpl.html, ctx, cotacao: qdoc, papel: true, titulo: `Contrato ${c.numero} - ${quem}` });
+  contratoImprimir(html);
+  const dica = document.getElementById("proposal-pending");
+  dica.textContent = t("contracts.paperDownloadHint");
+  dica.style.display = "block";
+});
+
+/* janela de envio da cópia assinada */
+const proposalSignedBackdrop = document.getElementById("proposal-signed-backdrop");
+function proposalSignedSetError(msg) {
+  const el = document.getElementById("proposal-signed-error");
+  el.textContent = msg || "";
+  el.style.display = msg ? "block" : "none";
+}
+function closeProposalSignedModal() { proposalSignedBackdrop.classList.remove("open"); }
+document.getElementById("proposal-signed-x").addEventListener("click", closeProposalSignedModal);
+document.getElementById("proposal-signed-cancel").addEventListener("click", closeProposalSignedModal);
+proposalSignedBackdrop.addEventListener("click", e => { if (e.target === proposalSignedBackdrop) closeProposalSignedModal(); });
+
+document.getElementById("proposal-upload-signed").addEventListener("click", () => {
+  const c = currentProposalContract();
+  if (!c || c.status !== "Aguardando assinatura" || !proposalCanRegisterPaper()) return;
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });   /* AAAA-MM-DD, dia de hoje no Brasil */
+  const dateEl = document.getElementById("proposal-signed-date");
+  dateEl.value = hoje; dateEl.max = hoje;
+  document.getElementById("proposal-signed-file").value = "";
+  document.getElementById("proposal-signed-confirm").disabled = false;
+  document.getElementById("proposal-signed-confirm").textContent = t("contracts.paperConfirm");
+  proposalSignedSetError("");
+  proposalSignedBackdrop.classList.add("open");
+});
+
+document.getElementById("proposal-signed-confirm").addEventListener("click", async () => {
+  const c = currentProposalContract();
+  if (!c || c.status !== "Aguardando assinatura" || !proposalCanRegisterPaper()) return;
+  const file = document.getElementById("proposal-signed-file").files[0];
+  const dia = document.getElementById("proposal-signed-date").value;
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  if (!file) { proposalSignedSetError(t("contracts.paperFileRequired")); return; }
+  const tipoOk = file.type === "application/pdf" || /^image\//.test(file.type) || /\.(pdf|jpe?g|png|heic|webp)$/i.test(file.name);
+  if (!tipoOk || file.size > 15 * 1024 * 1024) { proposalSignedSetError(t("contracts.paperFileBad")); return; }
+  if (!dia || dia > hoje) { proposalSignedSetError(t("contracts.paperDateRequired")); return; }
+
+  const btn = document.getElementById("proposal-signed-confirm");
+  btn.disabled = true; btn.textContent = t("contracts.paperSending");
+  proposalSignedSetError("");
+  const ext = ((file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf").slice(0, 5);
+  const path = `${c.id}/assinado-${Date.now()}.${ext}`;
+  const up = await supabase.storage.from("contract-pdfs").upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (up.error) {
+    console.error("Erro ao enviar o contrato assinado:", up.error);
+    btn.disabled = false; btn.textContent = t("contracts.paperConfirm");
+    proposalSignedSetError(t("contracts.paperSaveError"));
+    return;
+  }
+  const quote = c.quoteId ? quotes.find(q => q.id === c.quoteId) : null;
+  const { error } = await supabase.rpc("register_manual_signature", { p_contract_id: c.id, p_pdf_path: path, p_signed_on: dia, p_dados: proposalDadosEfetivos(c, quote) });
+  if (error) {
+    console.error("Erro ao registrar a assinatura em papel:", error);
+    await supabase.storage.from("contract-pdfs").remove([path]);   /* não deixa o arquivo solto */
+    btn.disabled = false; btn.textContent = t("contracts.paperConfirm");
+    const msg = String(error.message || "");
+    proposalSignedSetError(msg.includes("sem_permissao") ? t("contracts.paperNoPermission")
+      : msg.includes("contrato_indisponivel") ? t("contracts.paperUnavailable")
+      : msg.includes("data_invalida") ? t("contracts.paperDateRequired") : t("contracts.paperSaveError"));
+    return;
+  }
+  /* a assinatura cria/atualiza matrícula, venda e financeiro no banco: recarrega a página para tudo aparecer certo */
+  alert(t("contracts.paperDone"));
+  window.location.reload();
+});
+
+/* cópia assinada: ver / baixar */
+async function proposalSignedCopyUrl(c) {
+  const { data, error } = await supabase.storage.from("contract-pdfs").createSignedUrl(c.pdfAssinadoPath, 3600);
+  if (error || !data) { console.error("Erro ao abrir a cópia assinada:", error); proposalSetError(t("contracts.signedCopyError")); return null; }
+  return data.signedUrl;
+}
+document.getElementById("proposal-signedfile-view").addEventListener("click", async () => {
+  const c = currentProposalContract();
+  if (!c || !c.pdfAssinadoPath) return;
+  const url = await proposalSignedCopyUrl(c);
+  if (url) window.open(url, "_blank", "noopener");
+});
+document.getElementById("proposal-signedfile-download").addEventListener("click", async () => {
+  const c = currentProposalContract();
+  if (!c || !c.pdfAssinadoPath) return;
+  const { data: blob, error } = await supabase.storage.from("contract-pdfs").download(c.pdfAssinadoPath);
+  if (error || !blob) { console.error("Erro ao baixar a cópia assinada:", error); proposalSetError(t("contracts.signedCopyError")); return; }
+  const cli = (c.snapshot && c.snapshot.cliente) || c.dadosCliente || {};
+  const quem = String(cli.nome || "cliente").replace(/[\\/:*?"<>|]+/g, " ").trim();
+  const ext = (c.pdfAssinadoPath.split(".").pop() || "pdf").toLowerCase();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `Contrato assinado ${c.numero} - ${quem}.${ext}`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 });

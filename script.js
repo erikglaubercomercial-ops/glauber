@@ -3523,6 +3523,7 @@ function contractFromDb(r) {
     pdfPath: r.pdf_path || null, publicToken: r.public_token,
     numero: r.numero || "", modo: r.modo || "simples", templateId: r.template_id || null,
     dadosCliente: r.dados_cliente || {}, snapshot: r.dados_snapshot || null, aceiteEmail: r.aceite_email || "",
+    assinaturaTipo: r.assinatura_tipo || null, pdfAssinadoPath: r.pdf_assinado_url || null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
   };
 }

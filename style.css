@@ -4061,3 +4061,9 @@ html.pv-modal-open { overflow: hidden; }
 .enr-summary-modal .modal-actions { padding: 12px 22px 18px; }
 .enr-summary-sign { flex: 1; min-width: 150px; font-family: inherit; font-size: 13.5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); }
 .enr-summary-text { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.55; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--content-bg); color: var(--text); resize: vertical; white-space: pre-wrap; overflow: auto; }
+
+/* contrato assinado em papel: janela para subir a cópia assinada */
+.proposal-signed-body { padding: 4px 22px 8px; display: flex; flex-direction: column; gap: 12px; }
+.proposal-signed-body p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.proposal-signed-body label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.proposal-signed-body input { font-family: inherit; font-size: 13px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--content-bg); color: var(--text); }

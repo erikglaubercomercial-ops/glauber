@@ -123,11 +123,13 @@ function contratoPendentes(html, ctx) {
 }
 
 /* troca as variáveis (valores escapados). Na prévia, o que falta aparece destacado */
-function contratoPreencher(html, ctx, { marcarPendentes = false } = {}) {
+function contratoPreencher(html, ctx, { marcarPendentes = false, emBranco = false } = {}) {
   return String(html || "").replace(CONTRATO_COMENTARIO_RE, "").replace(CONTRATO_VAR_RE, (_, g, c) => {
     const k = `${g.toLowerCase()}.${c.toLowerCase()}`;
     const v = contratoValor(ctx, k).trim();
     if (v) return contratoEsc(v);
+    /* versão para imprimir e assinar em papel: o que falta vira uma linha em branco para preencher à mão */
+    if (emBranco) return '<span class="em-branco">&nbsp;</span>';
     return marcarPendentes ? `<mark style="background:#fff3bf;padding:0 3px;border-radius:3px">[${contratoEsc(k)}]</mark>` : "";
   });
 }
@@ -206,6 +208,17 @@ function contratoComprovanteHtml(snapshot) {
   if (!snapshot || !snapshot.contrato) return "";
   const c = snapshot.contrato;
   const cli = snapshot.cliente || {};
+  if (c.tipo === "fisica") {
+    /* assinado em papel: a cópia assinada e digitalizada fica anexada ao contrato no sistema */
+    const dia = v => (v ? new Date(v).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
+    return `
+    <div class="proof">
+      <b>Registro de assinatura em papel</b><br>
+      Contrato nº <b>${contratoEsc(c.numero)}</b> assinado de próprio punho por <b>${contratoEsc(cli.nome)}</b>${cli.cpf ? ` (CPF ${contratoEsc(cli.cpf)})` : ""}
+      em <b>${contratoEsc(dia(c.assinado_em))}</b>.<br>
+      A cópia assinada e digitalizada foi anexada ao contrato no sistema${c.registrado_em ? ` em <b>${contratoEsc(dia(c.registrado_em))}</b>` : ""}.
+    </div>`;
+  }
   const quando = c.assinado_em ? new Date(c.assinado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
   return `
     <div class="proof">
@@ -231,11 +244,65 @@ function contratoImprimir(html) {
   setTimeout(imprimir, 2500);   /* reserva, caso o evento de carga não dispare */
 }
 
-/* documento completo para iframe/impressão: contrato preenchido + cotação (+ comprovante) */
-function contratoMontarDocumento({ templateHtml, ctx, cotacao, snapshot, marcarPendentes = false }) {
-  const contrato = contratoPreencher(templateHtml, ctx, { marcarPendentes });
-  const extra = `<div class="ct-break"></div><div class="ct-extra">${contratoCotacaoHtml(cotacao)}${contratoComprovanteHtml(snapshot)}</div>`;
-  const style = `<style>${CONTRATO_DOC_CSS}${CONTRATO_TELA_CSS}</style>`;
+/* ---- versão para imprimir e assinar em papel ---- */
+const CONTRATO_DATA_EM_BRANCO = "_____ / _____ / __________";
+
+const CONTRATO_PAPEL_CSS = `
+  .em-branco { display: inline-block; min-width: 38mm; height: 1em; border-bottom: 1px solid #1a2233; vertical-align: baseline; }
+  .assinaturas .linha { margin-top: 34px !important; }
+  .ct-assina { margin-top: 12mm; border: 1px solid #c9d3df; border-radius: 6px; padding: 5mm 6mm; break-inside: avoid; page-break-inside: avoid; }
+  .ct-assina h3 { margin: 0 0 2mm; font-size: 12pt; color: #1f4670; }
+  .ct-assina p { margin: 0; font-size: 10pt; line-height: 1.5; }
+  .ct-assina .ct-par { display: flex; gap: 10mm; margin-top: 16mm; }
+  .ct-assina .ct-par > div { flex: 1; }
+  .ct-assina .ct-linha { border-top: 1px solid #1a2233; padding-top: 1.5mm; font-size: 9.5pt; text-align: center; }
+`;
+
+/* o modelo fala em assinatura eletrônica: na versão em papel a legenda sai, e o texto dos anexos deixa de dizer "eletronicamente".
+   Já assinado em papel (assinado = true), a legenda diz isso. */
+function contratoTextoFisico(html, { assinado = false } = {}) {
+  return String(html || "")
+    .replace(/<span[^>]*>\s*Assinado eletronicamente via CRM\s*<\/span>/gi,
+      assinado ? '<span style="color:#7a8796">Assinado em papel (cópia anexada ao sistema)</span>' : "")
+    .replace(/assinados eletronicamente em conjunto com ele/gi, "assinados em conjunto com ele");
+}
+
+/* bloco final da versão em papel: aceite do contratante, com linha de data e de assinatura */
+function contratoAssinaturaFinalHtml(ctx) {
+  const cli = (ctx && ctx.cliente) || {}, ct = (ctx && ctx.contrato) || {}, cot = (ctx && ctx.cotacao) || {};
+  const docs = [`do Contrato nº ${contratoEsc(ct.numero)}`, cot.numero ? `da Cotação nº ${contratoEsc(cot.numero)}` : "", "dos Anexos 1 e 2"].filter(Boolean);
+  const lista = docs.length > 1 ? `${docs.slice(0, -1).join(", ")} e ${docs[docs.length - 1]}` : docs[0];
+  return `
+    <div class="ct-assina">
+      <h3>Aceite e assinatura do Contratante</h3>
+      <p>Declaro que li e concordo com os termos ${lista}.</p>
+      <div class="ct-par">
+        <div><div class="ct-linha">Local e data</div></div>
+        <div><div class="ct-linha"><b>${contratoEsc(cli.nome)}</b>${cli.cpf ? `<br>CPF ${contratoEsc(cli.cpf)}` : ""}<br>Assinatura do Contratante</div></div>
+      </div>
+    </div>`;
+}
+
+/* o nome do arquivo ao salvar em PDF vem do título da página */
+function contratoDefinirTitulo(html, titulo) {
+  const t = contratoEsc(titulo);
+  if (/<title[^>]*>[\s\S]*?<\/title>/i.test(html)) return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => `<title>${t}</title>`);
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => `${m}<title>${t}</title>`);
+  return html;
+}
+
+/* documento completo para iframe/impressão: contrato preenchido + cotação (+ comprovante).
+   papel = true: versão para assinar à mão (dados preenchidos, o que falta vira linha em branco, data em branco, bloco de assinatura no final). */
+function contratoMontarDocumento({ templateHtml, ctx, cotacao, snapshot, marcarPendentes = false, papel = false, titulo = "" }) {
+  const fisicoAssinado = !!(snapshot && snapshot.contrato && snapshot.contrato.tipo === "fisica");
+  const ctxDoc = papel ? { ...ctx, contrato: { ...(ctx && ctx.contrato), data_assinatura: CONTRATO_DATA_EM_BRANCO } } : ctx;
+  let contrato = contratoPreencher(templateHtml, ctxDoc, { marcarPendentes, emBranco: papel });
+  if (papel) contrato = contratoTextoFisico(contrato);
+  else if (fisicoAssinado) contrato = contratoTextoFisico(contrato, { assinado: true });
+  if (titulo) contrato = contratoDefinirTitulo(contrato, titulo);
+  const fim = papel ? contratoAssinaturaFinalHtml(ctxDoc) : contratoComprovanteHtml(snapshot);
+  const extra = `<div class="ct-break"></div><div class="ct-extra">${contratoCotacaoHtml(cotacao)}${fim}</div>`;
+  const style = `<style>${CONTRATO_DOC_CSS}${papel ? CONTRATO_PAPEL_CSS : ""}${CONTRATO_TELA_CSS}</style>`;
   if (/<\/body>/i.test(contrato)) {
     let out = contrato.replace(/<\/body>/i, `${style}${extra}</body>`);
     return out;
