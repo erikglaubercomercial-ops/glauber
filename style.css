@@ -2051,6 +2051,9 @@ body > .lang-switcher { position: fixed; top: 18px; right: 18px; z-index: 40; }
 .pp-actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .pp-sign-box { display: flex; flex-direction: column; gap: 16px; padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--content-bg); }
 .pp-send-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pp-paper-box { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding: 16px 18px; border: 1px dashed var(--border); border-radius: 14px; }
+.pp-paper-box .pp-hint { margin: 0; }
+.pp-paper-title { font-size: 14px; }
 .pp-code-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .pp-code-row label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
 .pp-code-row input { width: 190px; font-size: 24px; letter-spacing: 8px; text-align: center; font-family: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }

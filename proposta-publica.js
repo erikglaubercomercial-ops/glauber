@@ -55,6 +55,7 @@ function ppGoto(step) {
   ppRenderPassport();
   ppShow("main");
   ppGoto(1);
+  ppLoadPaperState();
 })();
 
 /* ---------------- etapa 1 ---------------- */
@@ -199,6 +200,7 @@ function ppMessage(raw, fallback) {
     ["dados_incompletos", "Faltam dados obrigatórios. Volte à primeira etapa e complete."],
     ["aceite_obrigatorio", "Marque o aceite dos termos para assinar."],
     ["proposta_indisponivel", "Esta proposta não está mais disponível para assinatura."],
+    ["arquivo_invalido", "O arquivo não foi aceito. Envie um PDF ou uma foto de até 15 MB."],
   ];
   const hit = map.find(([k]) => m.includes(k));
   return hit ? hit[1] : fallback;
@@ -263,6 +265,67 @@ $pp("pp-sign").addEventListener("click", async () => {
   const fresh = await supabase.rpc("get_proposal", { p_token: ppToken });
   if (fresh.data) ppData = fresh.data;
   ppShowSigned(true);
+});
+
+/* ---------------- assinar em papel: baixar o contrato e enviar a cópia assinada ----------------
+   O envio só ANEXA o arquivo: o contrato continua aguardando assinatura até a equipe conferir e confirmar. */
+const PP_PAPER_MAX_BYTES = 15 * 1024 * 1024;
+const PP_PAPER_TYPES = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", webp: "image/webp" };
+
+function ppPaperError(msg) {
+  const el = $pp("pp-paper-error");
+  el.textContent = msg || "";
+  el.style.display = msg ? "block" : "none";
+}
+function ppPaperSent(quando) {
+  const dia = quando ? new Date(quando).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
+  $pp("pp-paper-status").textContent = `✓ Recebemos o seu contrato assinado${dia ? ` em ${dia}` : ""}. Nossa equipe vai conferir e confirmar a assinatura. Se precisar, você pode enviar outro arquivo no lugar.`;
+  $pp("pp-paper-upload").textContent = "Enviar outro arquivo";
+}
+async function ppLoadPaperState() {
+  const { data } = await supabase.rpc("get_proposal_copy", { p_token: ppToken });
+  if (data && data.enviada_em) ppPaperSent(data.enviada_em);
+}
+
+$pp("pp-paper-download").addEventListener("click", () => {
+  const d = ppData;
+  if (!d) return;
+  ppPaperError("");
+  const ctx = contratoContexto({ dados: ppDados, numero: d.numero, cotacao: d.cotacao });
+  const quem = String(ppDados.nome || "cliente").replace(/[\\/:*?"<>|]+/g, " ").trim();
+  contratoImprimir(contratoMontarDocumento({ templateHtml: d.template_html, ctx, cotacao: d.cotacao, papel: true, titulo: `Contrato ${d.numero} - ${quem}` }));
+  $pp("pp-paper-status").textContent = "Na janela que abriu, escolha “Salvar como PDF” (ou imprima), assine o contrato e envie aqui a foto ou o PDF assinado.";
+});
+
+$pp("pp-paper-upload").addEventListener("click", () => $pp("pp-paper-file").click());
+$pp("pp-paper-file").addEventListener("change", async e => {
+  const input = e.target, file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  ppPaperError("");
+  const ext = ((file.name.split(".").pop() || "").toLowerCase().replace(/[^a-z0-9]/g, "")).slice(0, 5);
+  const tipo = file.type === "application/pdf" || /^image\//.test(file.type) ? file.type : (PP_PAPER_TYPES[ext] || "");
+  if (!tipo || file.size > PP_PAPER_MAX_BYTES) { ppPaperError("Envie um PDF ou uma foto de até 15 MB."); return; }
+  const path = `proposta/${ppToken}/assinado-${Date.now()}.${PP_PAPER_TYPES[ext] ? ext : (tipo === "application/pdf" ? "pdf" : "jpg")}`;
+  const btn = $pp("pp-paper-upload");
+  btn.disabled = true;
+  $pp("pp-paper-status").textContent = "Enviando…";
+  const up = await supabase.storage.from("contract-pdfs").upload(path, file, { contentType: tipo });
+  if (up.error) {
+    console.error("Erro ao enviar o contrato assinado:", up.error);
+    btn.disabled = false; $pp("pp-paper-status").textContent = "";
+    ppPaperError("Não foi possível enviar o arquivo. Tente de novo.");
+    return;
+  }
+  const { error } = await supabase.rpc("submit_signed_copy", { p_token: ppToken, p_path: path });
+  btn.disabled = false;
+  if (error) {
+    console.error("Erro ao registrar o contrato assinado:", error);
+    $pp("pp-paper-status").textContent = "";
+    ppPaperError(ppMessage(error.message, "Não foi possível registrar o envio. Tente de novo."));
+    return;
+  }
+  ppPaperSent(new Date());
 });
 
 /* ---------------- assinado ---------------- */

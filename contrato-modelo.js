@@ -248,6 +248,12 @@ function contratoImprimir(html) {
 const CONTRATO_DATA_EM_BRANCO = "_____ / _____ / __________";
 
 const CONTRATO_PAPEL_CSS = `
+  /* folha A4 com largura fixa: o texto quebra em 174 mm (A4 menos 18 mm de margem de cada lado) em qualquer navegador/celular,
+     mesmo quando o programa de impressão ignora a margem da página ou usa outra largura de layout — nada é cortado à direita */
+  @media print {
+    html { width: auto !important; background: #fff !important; }
+    body { width: 174mm !important; max-width: 174mm !important; margin: 0 auto !important; padding: 0 !important; }
+  }
   .em-branco { display: inline-block; min-width: 38mm; height: 1em; border-bottom: 1px solid #1a2233; vertical-align: baseline; }
   .assinaturas .linha { margin-top: 34px !important; }
   .ct-assina { margin-top: 12mm; border: 1px solid #c9d3df; border-radius: 6px; padding: 5mm 6mm; break-inside: avoid; page-break-inside: avoid; }

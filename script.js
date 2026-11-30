@@ -3524,6 +3524,7 @@ function contractFromDb(r) {
     numero: r.numero || "", modo: r.modo || "simples", templateId: r.template_id || null,
     dadosCliente: r.dados_cliente || {}, snapshot: r.dados_snapshot || null, aceiteEmail: r.aceite_email || "",
     assinaturaTipo: r.assinatura_tipo || null, pdfAssinadoPath: r.pdf_assinado_url || null,
+    copiaClientePath: r.copia_cliente_path || null, copiaClienteEm: r.copia_cliente_em || null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
   };
 }

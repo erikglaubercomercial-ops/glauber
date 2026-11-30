@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
 <title>Cotação e contrato — Peregrinos Intercâmbio</title>
-<link rel="stylesheet" href="style.css?v=1795950006">
+<link rel="stylesheet" href="style.css?v=1796100600">
 <script src="email-validator.js?v=1795950005" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 </head>
@@ -77,6 +77,17 @@
             </div>
             <div class="public-message error" id="pp-sign-error" style="display:none;"></div>
           </div>
+          <div class="pp-paper-box" id="pp-paper-box">
+            <strong class="pp-paper-title">Prefere assinar em papel?</strong>
+            <p class="pp-hint">Baixe o contrato, assine à mão e envie aqui a foto ou o PDF do contrato assinado. Nossa equipe confere e confirma a sua assinatura.</p>
+            <div class="pp-send-row">
+              <button type="button" class="btn btn-ghost" id="pp-paper-download">Baixar contrato para assinar</button>
+              <input type="file" id="pp-paper-file" accept="application/pdf,image/*" hidden>
+              <button type="button" class="btn btn-ghost" id="pp-paper-upload">Enviar contrato assinado</button>
+            </div>
+            <span class="pp-hint" id="pp-paper-status"></span>
+            <div class="public-message error" id="pp-paper-error" style="display:none;"></div>
+          </div>
           <div class="pp-actions">
             <button type="button" class="btn btn-ghost" id="pp-back-2">← Voltar para a leitura</button>
           </div>
@@ -94,7 +105,7 @@
   </div>
 
   <script src="config.js?v=1794442137"></script>
-  <script src="contrato-modelo.js?v=1796100500"></script>
-  <script src="proposta-publica.js?v=1794442137"></script>
+  <script src="contrato-modelo.js?v=1796100600"></script>
+  <script src="proposta-publica.js?v=1796100600"></script>
 </body>
 </html>

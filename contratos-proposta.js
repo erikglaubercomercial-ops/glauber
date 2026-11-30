@@ -94,7 +94,7 @@ async function openProposalForQuote(quote) {
   proposalSetError("");
   document.getElementById("proposal-modal-title").textContent = t("contracts.proposalTitle");
   document.getElementById("proposal-link-row").style.display = "none";
-  ["proposal-print", "proposal-cancel-contract", "proposal-download-paper", "proposal-upload-signed", "proposal-signedfile-row"].forEach(id => { document.getElementById(id).style.display = "none"; });
+  ["proposal-print", "proposal-cancel-contract", "proposal-download-paper", "proposal-upload-signed", "proposal-signedfile-row", "proposal-clientcopy-row"].forEach(id => { document.getElementById(id).style.display = "none"; });
   const confirmBtn = document.getElementById("proposal-confirm");
   confirmBtn.style.display = ""; confirmBtn.disabled = true;
   document.getElementById("proposal-pending").style.display = "none";
@@ -177,6 +177,11 @@ async function openProposalManage(contractId) {
   const temCopia = c.status === "Assinado" && c.assinaturaTipo === "fisica" && !!c.pdfAssinadoPath;
   copiaRow.style.display = temCopia ? "flex" : "none";
   document.getElementById("proposal-signedfile-text").textContent = temCopia ? `📎 ${t("contracts.signedCopyLabel")}` : "";
+  /* o cliente pode enviar o contrato assinado pelo próprio link: fica aguardando a conferência da equipe */
+  const temEnvioCliente = c.status === "Aguardando assinatura" && !!c.copiaClientePath;
+  document.getElementById("proposal-clientcopy-row").style.display = temEnvioCliente ? "flex" : "none";
+  document.getElementById("proposal-clientcopy-text").textContent = temEnvioCliente
+    ? `📎 ${t("contracts.clientCopyLabel").replace("{d}", proposalDiaBr(c.copiaClienteEm))}` : "";
 
   document.getElementById("proposal-info").innerHTML = proposalInfoHtml([
     [t("contracts.contractNumber"), c.numero],
@@ -617,6 +622,7 @@ document.getElementById("proposal-passport-download").addEventListener("click", 
 
 /* ---------------- assinatura tradicional (em papel): baixar, assinar à mão, subir a cópia assinada ---------------- */
 const proposalCanRegisterPaper = () => !!(session && ["ADM", "Gerente"].includes(session.role));
+const proposalDiaBr = v => (v ? new Date(v).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 
 /* "Baixar para assinar": o contrato já com os dados do cliente, com linhas de assinatura e data, para salvar em PDF e mandar ao cliente */
 document.getElementById("proposal-download-paper").addEventListener("click", async () => {
@@ -658,7 +664,12 @@ document.getElementById("proposal-upload-signed").addEventListener("click", () =
   if (!c || c.status !== "Aguardando assinatura" || !proposalCanRegisterPaper()) return;
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });   /* AAAA-MM-DD, dia de hoje no Brasil */
   const dateEl = document.getElementById("proposal-signed-date");
-  dateEl.value = hoje; dateEl.max = hoje;
+  /* se o cliente já mandou o arquivo, a data sugerida é o dia do envio (a equipe pode ajustar) */
+  const diaEnvio = c.copiaClienteEm ? new Date(c.copiaClienteEm).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) : "";
+  dateEl.value = diaEnvio && diaEnvio <= hoje ? diaEnvio : hoje; dateEl.max = hoje;
+  const nota = document.getElementById("proposal-signed-clientnote");
+  nota.textContent = c.copiaClientePath ? t("contracts.paperUseClientFile").replace("{d}", proposalDiaBr(c.copiaClienteEm)) : "";
+  nota.style.display = c.copiaClientePath ? "" : "none";
   document.getElementById("proposal-signed-file").value = "";
   document.getElementById("proposal-signed-confirm").disabled = false;
   document.getElementById("proposal-signed-confirm").textContent = t("contracts.paperConfirm");
@@ -672,28 +683,31 @@ document.getElementById("proposal-signed-confirm").addEventListener("click", asy
   const file = document.getElementById("proposal-signed-file").files[0];
   const dia = document.getElementById("proposal-signed-date").value;
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  if (!file) { proposalSignedSetError(t("contracts.paperFileRequired")); return; }
-  const tipoOk = file.type === "application/pdf" || /^image\//.test(file.type) || /\.(pdf|jpe?g|png|heic|webp)$/i.test(file.name);
-  if (!tipoOk || file.size > 15 * 1024 * 1024) { proposalSignedSetError(t("contracts.paperFileBad")); return; }
+  const usaArquivoDoCliente = !file && !!c.copiaClientePath;
+  if (!file && !usaArquivoDoCliente) { proposalSignedSetError(t("contracts.paperFileRequired")); return; }
+  const tipoOk = !file || file.type === "application/pdf" || /^image\//.test(file.type) || /\.(pdf|jpe?g|png|heic|webp)$/i.test(file.name);
+  if (!tipoOk || (file && file.size > 15 * 1024 * 1024)) { proposalSignedSetError(t("contracts.paperFileBad")); return; }
   if (!dia || dia > hoje) { proposalSignedSetError(t("contracts.paperDateRequired")); return; }
 
   const btn = document.getElementById("proposal-signed-confirm");
   btn.disabled = true; btn.textContent = t("contracts.paperSending");
   proposalSignedSetError("");
-  const ext = ((file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf").slice(0, 5);
-  const path = `${c.id}/assinado-${Date.now()}.${ext}`;
-  const up = await supabase.storage.from("contract-pdfs").upload(path, file, { contentType: file.type || undefined, upsert: false });
-  if (up.error) {
-    console.error("Erro ao enviar o contrato assinado:", up.error);
-    btn.disabled = false; btn.textContent = t("contracts.paperConfirm");
-    proposalSignedSetError(t("contracts.paperSaveError"));
-    return;
+  const ext = file ? ((file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf").slice(0, 5) : "";
+  const path = usaArquivoDoCliente ? c.copiaClientePath : `${c.id}/assinado-${Date.now()}.${ext}`;
+  if (!usaArquivoDoCliente) {
+    const up = await supabase.storage.from("contract-pdfs").upload(path, file, { contentType: file.type || undefined, upsert: false });
+    if (up.error) {
+      console.error("Erro ao enviar o contrato assinado:", up.error);
+      btn.disabled = false; btn.textContent = t("contracts.paperConfirm");
+      proposalSignedSetError(t("contracts.paperSaveError"));
+      return;
+    }
   }
   const quote = c.quoteId ? quotes.find(q => q.id === c.quoteId) : null;
   const { error } = await supabase.rpc("register_manual_signature", { p_contract_id: c.id, p_pdf_path: path, p_signed_on: dia, p_dados: proposalDadosEfetivos(c, quote) });
   if (error) {
     console.error("Erro ao registrar a assinatura em papel:", error);
-    await supabase.storage.from("contract-pdfs").remove([path]);   /* não deixa o arquivo solto */
+    if (!usaArquivoDoCliente) await supabase.storage.from("contract-pdfs").remove([path]);   /* não deixa o arquivo solto (o do cliente fica) */
     btn.disabled = false; btn.textContent = t("contracts.paperConfirm");
     const msg = String(error.message || "");
     proposalSignedSetError(msg.includes("sem_permissao") ? t("contracts.paperNoPermission")
@@ -706,29 +720,37 @@ document.getElementById("proposal-signed-confirm").addEventListener("click", asy
   window.location.reload();
 });
 
-/* cópia assinada: ver / baixar */
-async function proposalSignedCopyUrl(c) {
-  const { data, error } = await supabase.storage.from("contract-pdfs").createSignedUrl(c.pdfAssinadoPath, 3600);
-  if (error || !data) { console.error("Erro ao abrir a cópia assinada:", error); proposalSetError(t("contracts.signedCopyError")); return null; }
-  return data.signedUrl;
+/* arquivos do contrato no Storage (cópia assinada e arquivo enviado pelo cliente): ver / baixar */
+async function proposalFileOpen(path) {
+  const { data, error } = await supabase.storage.from("contract-pdfs").createSignedUrl(path, 3600);
+  if (error || !data) { console.error("Erro ao abrir o arquivo do contrato:", error); proposalSetError(t("contracts.signedCopyError")); return; }
+  window.open(data.signedUrl, "_blank", "noopener");
 }
-document.getElementById("proposal-signedfile-view").addEventListener("click", async () => {
-  const c = currentProposalContract();
-  if (!c || !c.pdfAssinadoPath) return;
-  const url = await proposalSignedCopyUrl(c);
-  if (url) window.open(url, "_blank", "noopener");
-});
-document.getElementById("proposal-signedfile-download").addEventListener("click", async () => {
-  const c = currentProposalContract();
-  if (!c || !c.pdfAssinadoPath) return;
-  const { data: blob, error } = await supabase.storage.from("contract-pdfs").download(c.pdfAssinadoPath);
-  if (error || !blob) { console.error("Erro ao baixar a cópia assinada:", error); proposalSetError(t("contracts.signedCopyError")); return; }
+async function proposalFileDownload(c, path, prefixo) {
+  const { data: blob, error } = await supabase.storage.from("contract-pdfs").download(path);
+  if (error || !blob) { console.error("Erro ao baixar o arquivo do contrato:", error); proposalSetError(t("contracts.signedCopyError")); return; }
   const cli = (c.snapshot && c.snapshot.cliente) || c.dadosCliente || {};
   const quem = String(cli.nome || "cliente").replace(/[\\/:*?"<>|]+/g, " ").trim();
-  const ext = (c.pdfAssinadoPath.split(".").pop() || "pdf").toLowerCase();
+  const ext = (path.split(".").pop() || "pdf").toLowerCase();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = `Contrato assinado ${c.numero} - ${quem}.${ext}`;
+  a.href = url; a.download = `${prefixo} ${c.numero} - ${quem}.${ext}`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+document.getElementById("proposal-signedfile-view").addEventListener("click", () => {
+  const c = currentProposalContract();
+  if (c && c.pdfAssinadoPath) proposalFileOpen(c.pdfAssinadoPath);
+});
+document.getElementById("proposal-signedfile-download").addEventListener("click", () => {
+  const c = currentProposalContract();
+  if (c && c.pdfAssinadoPath) proposalFileDownload(c, c.pdfAssinadoPath, "Contrato assinado");
+});
+document.getElementById("proposal-clientcopy-view").addEventListener("click", () => {
+  const c = currentProposalContract();
+  if (c && c.copiaClientePath) proposalFileOpen(c.copiaClientePath);
+});
+document.getElementById("proposal-clientcopy-download").addEventListener("click", () => {
+  const c = currentProposalContract();
+  if (c && c.copiaClientePath) proposalFileDownload(c, c.copiaClientePath, "Contrato enviado pelo cliente");
 });
