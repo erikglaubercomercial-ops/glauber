@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Parceria com influenciadores — Guia de comissões · Peregrinos Intercâmbio</title>
+<link rel="stylesheet" href="style.css?v=1795950695">
+<link rel="stylesheet" href="regras-guias.css?v=1796000200">
+</head>
+<body style="background:var(--content-bg);">
+  <!-- Página pública (sem login) para apresentar a parceria a influenciadores antes do fechamento.
+       Usa o mesmo conteúdo do guia dentro do CRM (regras-conteudo.js), com os valores reais da parceria abaixo.
+       Para mudar os valores: ajustar RG_PUBLICO.inf (am = manhã, pm = tarde, partPago = exemplo de pagamento em partes). -->
+  <div class="cmp-public-wrap" style="width:100%; padding:0 20px 36px;">
+    <header class="cmp-public-head">
+      <img src="assets/peregrinos-logo-stacked.png" alt="Peregrinos Intercâmbio" style="max-width:110px;">
+    </header>
+
+    <main id="view-regras" class="rg-publico"><div id="rg-root"></div></main>
+
+    <p class="muted-note" style="text-align:center; margin:22px 0 0;">Peregrinos Intercâmbio · O caminho transforma.</p>
+  </div>
+
+  <script>
+    window.RG_PUBLICO = {
+      titulo: "Guia de Comissões para Influenciadores",
+      subtitulo: "Como funciona a parceria com a Peregrinos Intercâmbio: quanto você ganha, quando libera e quando recebe",
+      inf: {
+        am: 100,        // € por aluno matriculado no turno da manhã
+        pm: 75,         // € por aluno matriculado no turno da tarde
+        partPago: 50,   // exemplo do capítulo "Pagamento": parte já recebida de uma comissão da tarde (75)
+        notaValor: "Valores fixos da parceria. Não mudam com o preço do curso do aluno.",
+        nota1: "Exemplo ilustrativo com 5 alunos. O valor não muda se o curso do aluno for mais caro ou mais barato.",
+        duvida: "<b>Ficou com alguma dúvida?</b> Fale com a equipe da Peregrinos antes de fechar a parceria."
+      }
+    };
+  </script>
+  <script src="regras-conteudo.js?v=1796000200"></script>
+  <script src="regras-guias.js?v=1796000200"></script>
+  <script>renderRegras();</script>
+</body>
+</html>

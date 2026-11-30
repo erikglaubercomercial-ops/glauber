@@ -6,7 +6,9 @@
      guia nunca contradizer o que o CRM calcula. Os exemplos continuam fictícios.
    • Leitura: registrar_leitura_regras() grava por usuário, guia e versão (tabela regras_leituras). Ao subir a versão
      em regras-conteudo.js, o aviso no menu volta para todo mundo. Em "Ver como" nada é gravado.
-   • Atalhos: qualquer elemento com data-rg-go="capitulo" (e, opcional, data-rg-guia="influenciador") abre o capítulo. */
+   • Atalhos: qualquer elemento com data-rg-go="capitulo" (e, opcional, data-rg-guia="influenciador") abre o capítulo.
+   • Modo público: guia-influenciadores.html define window.RG_PUBLICO (sem login, só o guia dos influenciadores, com os valores
+     reais da parceria em RG_PUBLICO.inf). Nesse modo nada é lido nem gravado no banco. */
 (function () {
   "use strict";
   const C = () => window.RG_CONTEUDO || null;
@@ -21,6 +23,14 @@
   const ICO_BUSCA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
   const NUMS_PADRAO = { pct: 25, pctAcom: 40, min: 500 };
+  const PUB = () => window.RG_PUBLICO || null;       // página pública do guia dos influenciadores (sem login)
+  /* valores do influenciador nos exemplos do guia: no CRM são só exemplos; na página pública vêm de RG_PUBLICO.inf */
+  const INF_PADRAO = {
+    am: 140, pm: 100, partPago: 60,
+    notaValor: "Os números abaixo são um exemplo. O valor combinado com você aparece na tela Minhas comissões.",
+    nota1: "Exemplo ilustrativo, com valores inventados. O valor não muda se o curso do aluno for mais caro ou mais barato.",
+    duvida: "<b>Ficou com dúvida sobre uma comissão específica?</b> Fale com o financeiro e informe o <b>nome do aluno</b>. Assim a resposta sai mais rápido.",
+  };
   const est = {
     guia: null, cap: null, aba: "guia", busca: "", pendente: null,
     nums: { ...NUMS_PADRAO }, numsEm: 0,
@@ -32,9 +42,10 @@
   /* ---------- quem vê o quê ---------- */
   const sess = () => (typeof session !== "undefined" ? session : null);
   const emVisaoComo = () => typeof viewAs !== "undefined" && !!viewAs.active;
-  const ehGestor = () => { const s = sess(); return !!s && s.role !== "Consultor" && s.role !== "Influencer"; };
-  const precisaLer = () => { const s = sess(); return !!s && (s.role === "Consultor" || s.role === "Influencer") && !emVisaoComo(); };
+  const ehGestor = () => { if (PUB()) return false; const s = sess(); return !!s && s.role !== "Consultor" && s.role !== "Influencer"; };
+  const precisaLer = () => { if (PUB()) return false; const s = sess(); return !!s && (s.role === "Consultor" || s.role === "Influencer") && !emVisaoComo(); };
   function guiasDoUsuario() {
+    if (PUB()) return ["influenciador"];
     const s = sess();
     if (!s) return [];
     if (s.role === "Consultor") return ["consultor"];
@@ -47,6 +58,23 @@
   const fmtPct = n => String(Math.round(n * 10) / 10).replace(".", ",");
   const eur0 = n => "€ " + Math.round(n).toLocaleString("pt-BR");
   const eur2 = n => (typeof currency === "function" ? currency(n) : "€ " + n.toFixed(2).replace(".", ","));
+  function infVars(r1, cl) {
+    const inf = { ...INF_PADRAO, ...((PUB() && PUB().inf) || {}) };
+    const am = Number(inf.am), pm = Number(inf.pm), tot = 3 * am + 2 * pm;
+    const wA = 664 * am / tot, wP = 664 * pm / tot;                          // 5 blocos proporcionais ao valor (3 manhã + 2 tarde)
+    const xB = wA + 6, xC = wA + wP + 12, xD = 2 * wA + wP + 18, xE = 2 * wA + 2 * wP + 24;
+    const partPago = Number(inf.partPago), partResta = pm - partPago;        // exemplo de pagamento em partes (aluno D, turno da tarde)
+    const partW = cl(688 * partPago / pm, 60, 640);
+    return {
+      infAm: eur2(am), infPm: eur2(pm), infTotal: eur2(tot),
+      infNotaValor: inf.notaValor, infNota1: inf.nota1, infDuvida: inf.duvida,
+      wA: r1(wA), wP: r1(wP), xB: r1(xB), xC: r1(xC), xD: r1(xD), xE: r1(xE),
+      cA: r1(wA / 2), cB: r1(xB + wP / 2), cC: r1(xC + wA / 2), cD: r1(xD + wP / 2), cE: r1(xE + wA / 2),
+      partTotal: eur2(pm), partPago: eur2(partPago), partResta: eur2(partResta),
+      partW: r1(partW), partWm18: r1(partW - 18), partWh: r1(partW / 2), partRestC: r1((partW + 688) / 2),
+      mcLib: eur2(am + partResta), mcRet: eur2(pm + am), mcRec: eur2(partPago + am), mcTot: eur2(tot),   // cartões da tela de exemplo
+    };
+  }
   function vars() {
     const { pct, pctAcom, min } = est.nums;
     const baseEx = 800, cursoEx = 3000, lucroEx = 150;           // exemplos fictícios dos guias
@@ -65,6 +93,7 @@
       sliceW: r1(sliceW), sliceWm16: r1(sliceW - 16), sliceWh: r1(sliceW / 2), sliceRestC: r1((sliceW + 688) / 2),
       acomW: r1(acomW), acomWm25: r1(acomW - 25), acomWh: r1(acomW / 2), acomRestC: r1((acomW + 688) / 2),
       minW: r1(minW), minWm15: r1(minW - 15), minWh: r1(minW / 2), minWp7: r1(minW + 7), minRestC: r1((minW + 688) / 2),
+      ...infVars(r1, cl),
     };
   }
   const aplicar = (html, V) => String(html || "").replace(/\{\{(\w+)\}\}/g, (m, k) => (k in V ? V[k] : ""));
@@ -281,9 +310,12 @@
       if (ehGestor()) tabs.push(`<button type="button" class="rg-tab ${est.aba === "leituras" ? "on" : ""}" data-rg-aba="leituras">Quem já leu</button>`);
     }
     const sub = est.aba === "leituras" ? "Acompanhamento de leitura dos guias" : esc(c.guias[est.guia].titulo);
+    const pub = PUB();
+    const tituloTela = pub && pub.titulo ? esc(pub.titulo) : "Regras e guias";
+    const subTela = pub && pub.subtitulo ? esc(pub.subtitulo) : `${sub} · versão de ${esc(c.rotulo)}`;
     return `<div class="rg-wrap">
       <div class="rg-top">
-        <div><h2 class="rg-h">Regras e guias</h2><p class="rg-sub">${sub} · versão de ${esc(c.rotulo)}</p></div>
+        <div><h2 class="rg-h">${tituloTela}</h2><p class="rg-sub">${subTela}</p></div>
         ${est.aba === "guia" ? `<label class="rg-search">${ICO_BUSCA}<input type="search" id="rg-q" placeholder="Buscar nas regras… (ex.: retida, dia 15, escola)" value="${esc(est.busca)}" autocomplete="off"></label>` : ""}
       </div>
       ${tabs.length ? `<div class="rg-tabs">${tabs.join("")}</div>` : ""}
@@ -311,7 +343,7 @@
       w.appendChild(m);
     });
   }
-  const rolaTopo = () => { const v = $("view-regras"); if (v) v.scrollTop = 0; };
+  const rolaTopo = () => { if (PUB()) { window.scrollTo(0, 0); return; } const v = $("view-regras"); if (v) v.scrollTop = 0; };
 
   function pintar() {
     const main = $("rg-main");
@@ -337,7 +369,7 @@
     const caps = capsDoGuia();
     if (!caps.some(c => c.id === capId)) capId = caps[0].id;
     est.cap = capId;
-    store.set("rg-cap-" + est.guia, capId);
+    if (!PUB()) store.set("rg-cap-" + est.guia, capId);
     if (document.querySelector(".rg-tab.on[data-rg-aba]")) desenharTudo(); else pintar();
     const el = blocoId ? document.querySelector(`#rg-body [data-rg-id="${blocoId}"]`) : null;
     if (el) {
@@ -348,7 +380,7 @@
   }
   function trocarGuia(g) {
     est.guia = g; est.aba = "guia"; est.busca = "";
-    const salvo = store.get("rg-cap-" + g), caps = capsDoGuia();
+    const salvo = PUB() ? null : store.get("rg-cap-" + g), caps = capsDoGuia();
     est.cap = caps.some(c => c.id === salvo) ? salvo : caps[0].id;
     desenharTudo();
     rolaTopo();
@@ -365,10 +397,11 @@
     if (!est.guia || !guias.includes(est.guia)) est.guia = guias[0];
     if (pend && pend.guia && guias.includes(pend.guia)) est.guia = pend.guia;
     est.aba = "guia"; est.busca = "";
-    const caps = capsDoGuia(), salvo = store.get("rg-cap-" + est.guia);
+    const caps = capsDoGuia(), salvo = PUB() ? null : store.get("rg-cap-" + est.guia);
     est.cap = pend && caps.some(c => c.id === pend.cap) ? pend.cap : (caps.some(c => c.id === est.cap) ? est.cap : (caps.some(c => c.id === salvo) ? salvo : caps[0].id));
     desenharTudo();
     rolaTopo();
+    if (PUB()) return;                       // página pública: sem login, sem banco
     /* em segundo plano: números ao vivo e estado de leitura; só redesenha se algo mudou */
     Promise.all([carregarNumeros(), carregarLidas()]).then(res => {
       atualizarPonto();

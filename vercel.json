@@ -1,5 +1,12 @@
 {
   "rewrites": [
-    { "source": "/l/:slug", "destination": "/links.html?s=:slug" }
+    {
+      "source": "/l/:slug",
+      "destination": "/links.html?s=:slug"
+    },
+    {
+      "source": "/guia-influenciadores",
+      "destination": "/guia-influenciadores.html"
+    }
   ]
 }
