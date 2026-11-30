@@ -8849,6 +8849,9 @@ document.getElementById("enrollment-new-form").addEventListener("submit", async 
     addressCity: "", addressState: "", addressZip: "",
     school: prefill.school, turno: prefill.turno, courseValue: prefill.courseValue, arrivalDate: null, classStartDate: null,
     status: "Aguardando aluno",
+    /* as duas etapas (formulário da escola preenchido / matrícula realizada) só são marcadas à mão, pelos botões da janela da matrícula:
+       a matrícula nasce com as duas pendentes (antes nascia sem esse campo, e o sistema lia isso como "tudo concluído") */
+    matriculaPendente: true, schoolFormFilledAt: null,
   };
   const saved = await saveEnrollmentRemote(draft);
   if (!saved) { alert(t("enr.createError")); return; }
