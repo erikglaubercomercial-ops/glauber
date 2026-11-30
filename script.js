@@ -9073,11 +9073,19 @@ document.getElementById("enr-pending-done").addEventListener("click", async () =
   const enr = enrollments.find(x => x.id === document.getElementById("enr-id").value);
   if (!enr) return;
   if (!enrFormFilled(enr)) return;
+  /* com as duas etapas confirmadas (formulário preenchido + matrícula realizada), o status passa a Completo: dá para filtrar a lista por ele */
+  const statusAntes = enr.status;
   enr.matriculaPendente = false;
+  enr.status = "Completo";
+  document.getElementById("enr-field-status").value = "Completo";
   renderEnrollmentSteps(enr);
   renderEnrollments();
   const saved = await saveEnrollmentRemote(enr);
-  if (!saved) { enr.matriculaPendente = true; renderEnrollmentSteps(enr); renderEnrollments(); alert(t("enr.createError")); }
+  if (!saved) {
+    enr.matriculaPendente = true; enr.status = statusAntes;
+    document.getElementById("enr-field-status").value = statusAntes || "Aguardando aluno";
+    renderEnrollmentSteps(enr); renderEnrollments(); alert(t("enr.createError"));
+  }
 });
 
 enrBtnDelete.addEventListener("click", async () => {
