@@ -281,6 +281,7 @@ function switchView(view) {
   if (view === "linkbio" && typeof renderLinkBio === "function") renderLinkBio();
   if (view === "whatsapp" && typeof renderWhatsApp === "function") renderWhatsApp();
   if (view === "usuarios" && typeof renderApiKeys === "function") renderApiKeys();
+  if (view === "usuarios" && typeof refreshInfluencerLinks === "function") refreshInfluencerLinks();
   if (view === "areaaluno" && typeof renderAreaAlunoAdmin === "function") renderAreaAlunoAdmin();
   if (view === "templates" && typeof renderEmailTemplates === "function") renderEmailTemplates();
   if (view === "agenda" && typeof renderAgendaScreen === "function") renderAgendaScreen();
@@ -11507,6 +11508,7 @@ function renderUsers() {
 
   renderUsersDashboard();
   renderTeams();
+  if (typeof renderInfluencerLinks === "function") renderInfluencerLinks();
 }
 
 /* ---- times (Brasil, Time Latinos...) ---- */

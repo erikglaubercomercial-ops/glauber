@@ -1667,6 +1667,17 @@
           <div class="empty-hint" id="users-empty" style="display:none;" data-i18n="users.emptyHint">Nenhum usuário cadastrado ainda.</div>
         </div>
 
+        <div class="panel" style="margin-bottom:20px;" id="inf-links-panel">
+          <div class="panel-header"><h2 data-i18n="users.infLinksTitle">Influenciadores: origem ↔ login</h2></div>
+          <p class="muted-note" style="padding:0 20px 8px;" data-i18n="users.infLinksHint">Liga o nome que aparece como origem do lead ao login do influenciador (pelo e-mail). Assim o login pode ter qualquer nome e o influenciador vê só os leads, o funil e as comissões da origem dele. Sem vínculo, vale o nome igual ao do login.</p>
+          <table class="data-table data-table-list">
+            <thead><tr><th data-i18n="users.infColOrigin">Origem do lead</th><th data-i18n="users.infColLeads">Leads (vendas)</th><th data-i18n="users.infColLogin">Login do influenciador (e-mail)</th><th data-i18n="common.status">Status</th></tr></thead>
+            <tbody id="inf-links-tbody"></tbody>
+          </table>
+          <div class="empty-hint" id="inf-links-empty" style="display:none;" data-i18n="users.infEmpty">Nenhuma origem marcada como de influenciador. Marque em Leads → Gerenciar origens.</div>
+          <p class="muted-note" id="inf-links-loose" style="padding:8px 20px 0;display:none;"></p>
+        </div>
+
         <div class="panel" style="margin-bottom:20px;">
           <div class="panel-header"><h2 data-i18n="users.teamsTitle">Times</h2></div>
           <table class="data-table data-table-list">
@@ -3332,7 +3343,7 @@
         <label id="user-inf-origin-wrap" style="display:none;">
           <span>Origem do influenciador</span>
           <select id="user-field-inf-origin"></select>
-          <small class="muted-note">O nome do login e a origem ficam iguais. É assim que o influenciador vê só os leads com origem no nome dele (o link de divulgação dele também conta). Para uma origem que ainda não existe, escolha "Criar origem com o nome acima".</small>
+          <small class="muted-note">O nome do login e a origem ficam iguais. É assim que o influenciador vê só os leads com origem no nome dele (o link de divulgação dele também conta). Para uma origem que ainda não existe, escolha "Criar origem com o nome acima". Para ligar uma origem de outro nome a este login sem trocar o nome dele, use o quadro "Influenciadores: origem ↔ login" nesta tela.</small>
         </label>
         <label id="user-also-inf-wrap">
           <span>Segunda função (opcional)</span>
@@ -3420,11 +3431,11 @@
   <script src="config.js?v=1794442137"></script>
   <script src="ver-como.js?v=1796130000"></script>
   <script src="auth.js?v=1794653347"></script>
-  <script src="i18n.js?v=1796100600"></script>
+  <script src="i18n.js?v=1796140000"></script>
   <script src="comparativo.js?v=1794442137"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1796100600"></script>
+  <script src="script.js?v=1796140000"></script>
   <script src="contratos-proposta.js?v=1796100600"></script>
   <script src="ficha-cliente.js?v=1795950006"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>
@@ -3458,6 +3469,7 @@
     </form></div></div>
   <script src="venda-fechada.js?v=1794526520"></script>
   <script src="minhas-comissoes.js?v=1796000100"></script>
+  <script src="influenciadores-vinculo.js?v=1796140000"></script>
   <script src="matricula-resumo.js?v=1796100400"></script>
   <script src="regras-conteudo.js?v=1796000200"></script>
   <script src="regras-guias.js?v=1796000200"></script>
