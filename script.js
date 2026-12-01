@@ -6155,12 +6155,22 @@ function renderFinanceiroOverview() {
     const t = new Date(`${e.dueDate}T00:00:00`).getTime();
     return t >= monthStart && t < monthEnd;
   });
-  const expensesTotal = expensesThisMonth.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  /* Kit de boas-vindas (€ 170): o valor que o cliente paga é gasto com o próprio kit, então não gera lucro nem entra nos ganhos do time.
+     Entra como custo no mês da venda (valor da partilha de cada venda ganha no mês; se alguém digitou outro valor na célula do Kit, vale esse). */
+  const kitSales = wonThisMonth.map(d => saleSplits.find(sp => sp.dealId === d.id)).filter(Boolean)
+    .map(sp => Number(splitEffective(sp, "kit_amount")) || 0).filter(v => v > 0);
+  const kitCost = round2(kitSales.reduce((sum, v) => sum + v, 0));
+  const expensesTotal = round2(expensesThisMonth.reduce((sum, e) => sum + (Number(e.amount) || 0), 0) + kitCost);
   const pendingReceivable = receivables.filter(r => !r.paid).reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
 
   document.getElementById("fin-stat-sales").textContent = currency(salesMonth);
   document.getElementById("fin-stat-revenue").textContent = currency(revenue);
   document.getElementById("fin-stat-expenses").textContent = currency(expensesTotal);
+  const kitSub = document.getElementById("fin-stat-expenses-sub");
+  if (kitSub) {
+    kitSub.hidden = kitCost <= 0;
+    kitSub.textContent = kitCost > 0 ? t("fin.statKitIncluded").replace("{n}", String(kitSales.length)).replace("{v}", currency(kitCost)) : "";
+  }
   document.getElementById("fin-stat-profit").textContent = currency(revenue - expensesTotal);
   document.getElementById("fin-stat-receivable").textContent = currency(pendingReceivable);
 
