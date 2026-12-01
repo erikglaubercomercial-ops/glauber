@@ -1907,6 +1907,9 @@ function canEditLeadSource() {
 }
 
 function renderLeadFilterOptions() {
+  /* o banco não deixa o influenciador gravar origens (nem a comissão delas): sem o botão ele não vê alteração que não vale */
+  const manageSources = document.getElementById("btn-manage-sources");
+  if (manageSources) manageSources.style.display = session && session.role === "Influencer" ? "none" : "";
   const statusSel = document.getElementById("filter-status");
   const sourceSel = document.getElementById("filter-source");
   const consultorSel = document.getElementById("filter-consultor");
