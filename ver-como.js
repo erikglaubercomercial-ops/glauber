@@ -48,8 +48,38 @@ async function viewAsOwnLeadIds() {
   const { data } = await supabase.from("leads").select("id").eq("consultor_id", viewAs.userId);
   return new Set((data || []).map(r => r.id));
 }
-/* mesmas regras de acesso do Consultor no banco (RLS), aplicadas às linhas já carregadas */
+const viewAsIsInfluencer = () => viewAs.active && viewAs.role === "Influencer";
+
+/* leads que o influenciador visto enxerga (origem dele, plano do app ou formulário dele): a regra é a do banco (influencer_ve_lead),
+   calculada por uma função só do ADM. Sem um influenciador escolhido (função "Influencer" genérica) a lista é vazia, e se a
+   consulta falhar também: na dúvida a tela não mostra lead nenhum. */
+let viewAsInfLeadIdsPromise = null;
+function viewAsInfluencerLeadIds() {
+  if (!viewAsInfLeadIdsPromise) {
+    viewAsInfLeadIdsPromise = (async () => {
+      if (!viewAs.userId) return new Set();
+      const { data, error } = await supabase.rpc("view_as_influencer_lead_ids", { p_user: viewAs.userId });
+      if (error) {
+        console.error("Ver como (influenciador): não foi possível carregar os leads:", error);
+        viewAsToast("Não foi possível carregar os leads deste influenciador.");
+        return new Set();
+      }
+      return new Set(Array.isArray(data) ? data : []);
+    })();
+  }
+  return viewAsInfLeadIdsPromise;
+}
+
+/* mesmas regras de acesso do Consultor e do Influencer no banco (RLS), aplicadas às linhas já carregadas */
 async function viewAsScopeRows(kind, rows) {
+  if (viewAsIsInfluencer()) {
+    const ids = await viewAsInfluencerLeadIds();
+    if (kind === "leads") return rows.filter(r => ids.has(r.id));
+    if (kind === "deals" || kind === "followups") return rows.filter(r => ids.has(r.lead_id));
+    /* cotações, contratos, matrículas e comissões de consultor são de módulos que o influenciador não tem */
+    if (kind === "quotes" || kind === "contracts" || kind === "enrollments" || kind === "commissions") return [];
+    return rows;
+  }
   if (!viewAsIsConsultor()) return rows;
   const uid = viewAs.userId;
   if (kind === "leads" || kind === "enrollments" || kind === "commissions") return rows.filter(r => r.consultor_id === uid);
@@ -79,7 +109,7 @@ function viewAsBlockedBuilder() {
   });
   return proxy;
 }
-const VIEW_AS_RPC_READ = /^(lead_ficha|lead_ficha_dados|team_scores|team_scores_monthly|booking_slots|booking_get|booking_public_info|get_|app_metricas|app_usuarios|app_linha_do_tempo|app_meu_link|app_links_equipe)/;
+const VIEW_AS_RPC_READ = /^(view_as_|lead_ficha|lead_ficha_dados|team_scores|team_scores_monthly|booking_slots|booking_get|booking_public_info|get_|app_metricas|app_usuarios|app_linha_do_tempo|app_meu_link|app_links_equipe)/;
 function viewAsInstallReadOnlyGuard() {
   const origFrom = supabase.from.bind(supabase);
   supabase.from = table => {
@@ -122,7 +152,7 @@ function viewAsOpenMenu() {
     ${gerentes.length ? `<div class="va-sep">Gerentes e sócios</div>${gerentes.map(u => row(`data-va="person" data-role="Gerente" data-id="${u.id}"`, `<b>${escapeHtml(u.name)}</b><small>${u.secondary_role === "Sócio" ? "gerente e sócio · vê tudo, só leitura" : "gerente"}</small>`, cur && cur.userId === u.id)).join("")}` : ""}
     ${influs.length ? `<div class="va-sep">Influenciadores</div>${influs.map(u => row(`data-va="person" data-role="Influencer" data-id="${u.id}"`, `<b>${escapeHtml(u.name)}</b><small>vê só as comissões e os leads dele</small>`, cur && cur.userId === u.id)).join("")}` : ""}
     <div class="va-sep">Outras funções</div>
-    ${VA_ROLES.map(r => row(`data-va="role" data-role="${r}"`, `<b>${r}</b><small>menus e telas liberados para a função</small>`, cur && !cur.userId && cur.role === r)).join("")}
+    ${VA_ROLES.map(r => row(`data-va="role" data-role="${r}"`, `<b>${r}</b><small>${r === "Influencer" ? "só os menus da função, sem leads (para ver os de um influenciador, escolha o nome dele acima)" : "menus e telas liberados para a função"}</small>`, cur && !cur.userId && cur.role === r)).join("")}
     <div class="va-note">Só para olhar: nada é salvo enquanto a visão estiver trocada.</div>`;
   document.body.appendChild(menu);
   const r = btn.getBoundingClientRect();
