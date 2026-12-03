@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PEREGRINOS</title>
-<link rel="stylesheet" href="style.css?v=1796100600">
+<link rel="stylesheet" href="style.css?v=1796259500">
 <script src="email-validator.js?v=1795950005" defer></script>
 <link rel="stylesheet" href="bio.css?v=1794442137">
 <link rel="stylesheet" href="regras-guias.css?v=1796000100">
@@ -217,6 +217,16 @@
         </button>
         <h1 id="view-title">Leads</h1>
         <div class="topbar-right">
+          <div class="vf-bell-wrap" id="vf-bell-wrap" hidden>
+            <button type="button" class="icon-btn" id="topbar-sales-btn" title="Últimas vendas" aria-label="Últimas vendas" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="icon-btn-badge" id="topbar-sales-badge" hidden>0</span>
+            </button>
+            <div class="vf-panel" id="vf-panel" hidden role="dialog" aria-label="Últimas vendas fechadas">
+              <div class="vf-panel-head">Últimas vendas fechadas</div>
+              <ul class="vf-panel-list" id="vf-panel-list"></ul>
+            </div>
+          </div>
           <button type="button" class="icon-btn" id="topbar-msg-btn" title="Mensagens" aria-label="Mensagens">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span class="icon-btn-badge" id="topbar-msg-badge" hidden>0</span>
@@ -3468,7 +3478,7 @@
         <button type="button" class="btn btn-ghost" id="mi-compose-cancel">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="mi-send">Enviar</button></div>
     </form></div></div>
-  <script src="venda-fechada.js?v=1794526520"></script>
+  <script src="venda-fechada.js?v=1796259500"></script>
   <script src="minhas-comissoes.js?v=1796000100"></script>
   <script src="influenciadores-vinculo.js?v=1796140000"></script>
   <script src="matricula-resumo.js?v=1796100400"></script>
