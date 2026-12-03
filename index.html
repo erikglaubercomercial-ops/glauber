@@ -938,7 +938,6 @@
           <button type="button" class="subtab" data-fin-subtab="receivables" data-i18n="fin.tabReceivables">Contas a Receber</button>
           <button type="button" class="subtab" data-fin-subtab="expenses" data-i18n="fin.tabExpenses">Despesas</button>
           <button type="button" class="subtab" data-fin-subtab="commissions" data-i18n="fin.tabCommissions">Comissões</button>
-          <button type="button" class="subtab" data-fin-subtab="schoolcommissions" data-i18n="fin.tabSchoolCommissions">Comissão de Escolas</button>
           <button type="button" class="subtab" data-fin-subtab="schooltransfers" data-i18n="fin.tabSchoolTransfers">Envios às Escolas</button>
           <button type="button" class="subtab" data-fin-subtab="acomodacao" data-i18n="fin.tabAccommodation">Acomodação</button>
           <button type="button" class="subtab" data-fin-subtab="adspend" data-i18n="fin.tabAdSpend">Tráfego Pago</button>
@@ -1155,30 +1154,6 @@
               <tbody id="fin-influencer-commissions-tbody"></tbody>
             </table>
             <div class="empty-hint" id="fin-influencer-commissions-empty" style="display:none;" data-i18n="fin.noInfluencerCommissions">Nenhuma comissão de influencer gerada ainda.</div>
-          </div>
-        </div>
-
-        <!-- COMISSÃO DE ESCOLAS -->
-        <div class="subview" id="subview-fin-schoolcommissions">
-          <div class="panel">
-            <div class="panel-header">
-              <h2 data-i18n="fin.tabSchoolCommissions">Comissão de Escolas</h2>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-new-scomm" data-i18n="fin.schoolCommNew">+ Registrar comissão</button>
-            </div>
-            <div data-fin-per="schoolcomm"></div>
-            <div class="filter-bar">
-              <select id="fin-schoolcomm-filter-status">
-                <option value="" data-i18n="common.statusAll">Status (todos)</option>
-                <option value="Pendente" data-i18n="status.pendente">Pendente</option>
-                <option value="Recebido" data-i18n="fin.received">Recebido</option>
-              </select>
-              <button type="button" class="btn btn-ghost btn-sm" id="fin-schoolcomm-filter-clear" data-i18n="common.clearFilters">Limpar filtros</button>
-            </div>
-            <table class="data-table">
-              <thead><tr><th data-i18n="common.client">Cliente</th><th data-i18n="enr.school">Escola</th><th>%</th><th data-i18n="common.value">Valor</th><th data-i18n="fin.expectedDate">Previsão</th><th data-i18n="common.status">Status</th><th></th></tr></thead>
-              <tbody id="fin-schoolcomm-tbody"></tbody>
-            </table>
-            <div class="empty-hint" id="fin-schoolcomm-empty" style="display:none;" data-i18n="fin.noSchoolCommissions">Nenhuma comissão de escola cadastrada ainda.</div>
           </div>
         </div>
 
@@ -2839,45 +2814,6 @@
     </div>
   </div>
 
-  <!-- MODAL: COMISSÃO DA ESCOLA -->
-  <div class="modal-backdrop" id="scomm-modal-backdrop">
-    <div class="modal">
-      <div class="modal-header">
-        <h2 id="scomm-modal-title" data-i18n="fin.schoolCommNew">Registrar comissão da escola</h2>
-        <button class="btn-icon" id="scomm-modal-close">&times;</button>
-      </div>
-      <form id="scomm-form">
-        <label><span data-i18n="common.client">Cliente</span>
-          <select id="scomm-field-enrollment" required></select>
-        </label>
-        <div class="grid-2">
-          <label><span data-i18n="fin.schoolCommPct">Percentual da comissão (%)</span>
-            <input type="text" inputmode="decimal" autocomplete="off" id="scomm-field-pct" placeholder="Ex.: 25" required>
-          </label>
-          <label><span data-i18n="fin.schoolCommBase">Valor NET (€)</span>
-            <input type="text" inputmode="decimal" autocomplete="off" id="scomm-field-base" placeholder="0,00" required>
-          </label>
-        </div>
-        <p class="muted-note" id="scomm-calc" style="margin:0;"></p>
-        <label><span data-i18n="fin.expectedDate">Previsão</span>
-          <input type="date" id="scomm-field-expected">
-        </label>
-        <label><span data-i18n="common.status">Status</span>
-          <select id="scomm-field-status"><option value="Pendente" data-i18n="status.pendente">Pendente</option><option value="Recebido" data-i18n="fin.received">Recebido</option></select>
-        </label>
-        <label><span data-i18n="fin.receivedDate">Data de recebimento</span>
-          <input type="date" id="scomm-field-received">
-        </label>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-danger" id="scomm-btn-delete" style="display:none;" data-i18n="common.delete">Excluir</button>
-          <div class="spacer"></div>
-          <button type="button" class="btn btn-ghost" id="scomm-btn-cancel" data-i18n="common.cancel">Cancelar</button>
-          <button type="submit" class="btn btn-primary" data-i18n="common.save">Salvar</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- MODAL: ENVIO PARA ESCOLA -->
   <div class="modal-backdrop" id="transfer-modal-backdrop">
     <div class="modal">
@@ -3446,7 +3382,7 @@
   <script src="comparativo.js?v=1796260000"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1796160000"></script>
+  <script src="script.js?v=1796261000"></script>
   <script src="contratos-proposta.js?v=1796100600"></script>
   <script src="ficha-cliente.js?v=1795950006"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>
@@ -3464,7 +3400,7 @@
   <script src="templates-email.js?v=1795000000"></script>
   <script src="posvenda.js?v=1795820932"></script>
   <script src="catalogo-explorer.js?v=1794442137"></script>
-  <script src="financeiro-dashboard.js?v=1795950008"></script>
+  <script src="financeiro-dashboard.js?v=1796261000"></script>
   <script src="acomodacao-financeiro.js?v=1795950008"></script>
   <script src="comprovantes-pagamento.js?v=1794442137"></script>
   <div class="modal-backdrop" id="mi-compose-backdrop"><div class="modal" style="max-width:640px;">

@@ -5999,7 +5999,6 @@ function initFinanceiroSubtabs() {
       document.getElementById("subview-fin-receivables").classList.toggle("active", target === "receivables");
       document.getElementById("subview-fin-expenses").classList.toggle("active", target === "expenses");
       document.getElementById("subview-fin-commissions").classList.toggle("active", target === "commissions");
-      document.getElementById("subview-fin-schoolcommissions").classList.toggle("active", target === "schoolcommissions");
       document.getElementById("subview-fin-schooltransfers").classList.toggle("active", target === "schooltransfers");
       document.getElementById("subview-fin-acomodacao").classList.toggle("active", target === "acomodacao");
       document.getElementById("subview-fin-adspend").classList.toggle("active", target === "adspend");
@@ -7791,7 +7790,8 @@ document.getElementById("fin-influencer-commissions-tbody").addEventListener("cl
     : { status: "Pago", paidAmount: c.amount, paidAt: Date.now() });
 });
 
-/* ---- comissão da escola: tabela própria, só quem acessa o Financeiro lê e grava ---- */
+/* ---- comissão da escola: tabela própria, só quem acessa o Financeiro lê e grava.
+   A tela "Comissão de Escolas" foi removida; os dados continuam carregados porque o Dashboard do Financeiro lê o que já foi recebido. ---- */
 let schoolCommissions = [];
 function schoolCommissionFromDb(r) {
   return { enrollmentId: r.enrollment_id, amount: Number(r.amount) || 0, percentage: r.percentage == null ? null : Number(r.percentage), baseAmount: r.base_amount == null ? null : Number(r.base_amount), status: r.status || "Pendente",
@@ -7803,134 +7803,6 @@ async function loadSchoolCommissions() {
   if (error) { console.error("Erro ao carregar comissões de escolas:", error); return []; }
   return data.map(schoolCommissionFromDb);
 }
-async function saveSchoolCommissionRemote(c) {
-  const { error } = await supabase.from("school_commissions").upsert({
-    enrollment_id: c.enrollmentId, amount: c.amount, percentage: c.percentage, base_amount: c.baseAmount, status: c.status, expected: c.expected, received: c.received, updated_at: new Date().toISOString(),
-  });
-  if (error) { console.error("Erro ao salvar comissão da escola:", error); return false; }
-  return true;
-}
-function renderSchoolCommissions() {
-  const status = document.getElementById("fin-schoolcomm-filter-status").value;
-  const scDate = c => c.expected || c.createdAt;
-  finPerMount("schoolcomm", schoolCommissions.map(scDate));
-  const list = schoolCommissions.filter(c => (!status || c.status === status) && finPerOk("schoolcomm", scDate(c))).sort((a, b) => b.createdAt - a.createdAt);
-  const tbody = document.getElementById("fin-schoolcomm-tbody");
-  tbody.innerHTML = "";
-  document.getElementById("fin-schoolcomm-empty").style.display = list.length === 0 ? "block" : "none";
-  list.forEach(c => {
-    const e = enrollments.find(x => x.id === c.enrollmentId) || {};
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td class="cell-primary">${leadLink(e.leadId, e.name || "—")}</td>
-      <td class="cell-muted">${escapeHtml(e.school || "—")}</td>
-      <td class="cell-muted">${c.percentage == null ? "—" : `${scommNumber(c.percentage)}%`}</td>
-      <td class="cell-primary">${currency(c.amount)}</td>
-      <td class="cell-muted">${c.expected ? formatDate(c.expected) : "—"}</td>
-      <td><span class="badge ${c.status === "Recebido" ? "badge-good" : "badge-warn"}">${c.status === "Recebido" ? t("fin.received") : t("status.pendente")}</span></td>
-      <td class="cell-actions">›</td>
-    `;
-    tr.addEventListener("click", () => openSchoolCommModal(c.enrollmentId));
-    tbody.appendChild(tr);
-  });
-}
-document.getElementById("fin-schoolcomm-filter-status").addEventListener("change", renderSchoolCommissions);
-document.getElementById("fin-schoolcomm-filter-clear").addEventListener("click", () => {
-  document.getElementById("fin-schoolcomm-filter-status").value = "";
-  finPerReset("schoolcomm");
-  renderSchoolCommissions();
-});
-
-const scommModalBackdrop = document.getElementById("scomm-modal-backdrop");
-const scommForm = document.getElementById("scomm-form");
-const scommBtnDelete = document.getElementById("scomm-btn-delete");
-const scommNumber = v => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-/* base do percentual: o NET da venda, digitado na Partilha por venda. Net suspeito (ver splitNetLooksWrong) não é aproveitado. */
-function scommDefaultBase(enrollmentId) {
-  const enr = enrollments.find(e => e.id === enrollmentId);
-  if (!enr) return 0;
-  const deal = deals.find(d => d.leadId === enr.leadId && isWonStage(d.stage)) || deals.find(d => d.leadId === enr.leadId);
-  const split = deal ? saleSplits.find(sp => sp.dealId === deal.id) : null;
-  return split && split.netCourse != null && !splitNetLooksWrong(split.netCourse, splitBase(split)) ? split.netCourse : 0;
-}
-function scommFillBase() {
-  const base = scommDefaultBase(document.getElementById("scomm-field-enrollment").value);
-  document.getElementById("scomm-field-base").value = base ? base.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
-  scommUpdateCalc();
-}
-function scommValues() {
-  const pct = parseEuroInput(document.getElementById("scomm-field-pct").value);
-  const base = parseEuroInput(document.getElementById("scomm-field-base").value);
-  return { pct, base, valid: isFinite(pct) && pct <= 100 && isFinite(base) && base > 0 };
-}
-function scommUpdateCalc() {
-  const { pct, base, valid } = scommValues();
-  const noBase = !document.getElementById("scomm-field-base").value.trim();
-  document.getElementById("scomm-calc").innerHTML = valid
-    ? `${escapeHtml(t("fin.schoolCommCalc"))}: <b>${currency(round2(base * pct / 100))}</b> (${scommNumber(pct)}% ${escapeHtml(t("fin.schoolCommOf"))} ${currency(base)})`
-    : noBase ? escapeHtml(t("fin.schoolCommNoNet")) : "";
-}
-document.getElementById("scomm-field-enrollment").addEventListener("change", scommFillBase);
-["scomm-field-pct", "scomm-field-base"].forEach(id => document.getElementById(id).addEventListener("input", scommUpdateCalc));
-function openSchoolCommModal(enrollmentId) {
-  scommForm.reset();
-  const sel = document.getElementById("scomm-field-enrollment");
-  const cur = enrollmentId ? schoolCommissions.find(c => c.enrollmentId === enrollmentId) : null;
-  const taken = new Set(schoolCommissions.map(c => c.enrollmentId));
-  sel.innerHTML = enrollments.slice().sort((a, b) => (a.name || "").localeCompare(b.name || ""))
-    .filter(e => cur ? e.id === enrollmentId : !taken.has(e.id))
-    .map(e => `<option value="${e.id}">${escapeHtml(e.name || "—")}${e.school ? " — " + escapeHtml(e.school) : ""}</option>`).join("");
-  sel.disabled = !!cur;
-  document.getElementById("scomm-modal-title").textContent = cur ? t("fin.schoolCommEdit") : t("fin.schoolCommNew");
-  if (cur) {
-    sel.value = cur.enrollmentId;
-    document.getElementById("scomm-field-pct").value = cur.percentage == null ? "" : scommNumber(cur.percentage);
-    document.getElementById("scomm-field-base").value = cur.baseAmount == null ? "" : cur.baseAmount.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    scommUpdateCalc();
-    document.getElementById("scomm-field-expected").value = cur.expected || "";
-    document.getElementById("scomm-field-status").value = cur.status;
-    document.getElementById("scomm-field-received").value = cur.received || "";
-  } else {
-    scommFillBase();
-  }
-  scommBtnDelete.style.display = cur ? "inline-block" : "none";
-  scommModalBackdrop.classList.add("open");
-}
-function closeSchoolCommModal() { scommModalBackdrop.classList.remove("open"); }
-document.getElementById("btn-new-scomm").addEventListener("click", () => openSchoolCommModal(null));
-document.getElementById("scomm-modal-close").addEventListener("click", closeSchoolCommModal);
-document.getElementById("scomm-btn-cancel").addEventListener("click", closeSchoolCommModal);
-scommModalBackdrop.addEventListener("click", e => { if (e.target === scommModalBackdrop) closeSchoolCommModal(); });
-scommForm.addEventListener("submit", async e => {
-  e.preventDefault();
-  const enrollmentId = document.getElementById("scomm-field-enrollment").value;
-  const { pct, base, valid } = scommValues();
-  if (!enrollmentId) return;
-  if (!valid) { alert(t("fin.schoolCommInvalid")); return; }
-  const amount = round2(base * pct / 100);
-  const status = document.getElementById("scomm-field-status").value;
-  const data = {
-    enrollmentId, amount, percentage: pct, baseAmount: base, status,
-    expected: document.getElementById("scomm-field-expected").value || null,
-    received: status === "Recebido" ? (document.getElementById("scomm-field-received").value || new Date().toISOString().slice(0, 10)) : null,
-    createdAt: (schoolCommissions.find(c => c.enrollmentId === enrollmentId) || {}).createdAt || Date.now(),
-  };
-  const ok = await saveSchoolCommissionRemote(data);
-  if (!ok) { alert(t("fin.schoolCommError")); return; }
-  const i = schoolCommissions.findIndex(c => c.enrollmentId === enrollmentId);
-  if (i >= 0) schoolCommissions[i] = data; else schoolCommissions.push(data);
-  renderSchoolCommissions();
-  closeSchoolCommModal();
-});
-scommBtnDelete.addEventListener("click", async () => {
-  const enrollmentId = document.getElementById("scomm-field-enrollment").value;
-  if (!enrollmentId || !confirm(t("fin.confirmDeleteSchoolComm"))) return;
-  const { error } = await supabase.from("school_commissions").delete().eq("enrollment_id", enrollmentId);
-  if (error) { alert(t("fin.schoolCommError")); return; }
-  schoolCommissions = schoolCommissions.filter(c => c.enrollmentId !== enrollmentId);
-  renderSchoolCommissions();
-  closeSchoolCommModal();
-});
 
 /* ---- envios às escolas ---- */
 /* Tela por aluno, no mesmo visual da tela de comissões: Net da escola × o que já foi enviado
@@ -8498,7 +8370,6 @@ FIN_PER_RERENDER.metrics = () => {
 };
 FIN_PER_RERENDER.receivables = () => renderReceivables();
 FIN_PER_RERENDER.commissions = () => { renderCommissions(); renderSaleSplits(); };
-FIN_PER_RERENDER.schoolcomm = () => renderSchoolCommissions();
 FIN_PER_RERENDER.transfers = () => renderSchoolTransfers();
 FIN_PER_RERENDER.adspend = () => renderAdSpend();
 
@@ -9061,7 +8932,6 @@ enrollmentForm.addEventListener("submit", async e => {
   });
 
   renderEnrollments();
-  renderSchoolCommissions();
   closeEnrollmentModal();
   await saveEnrollmentRemote(enr);
   await handleEnrollmentInfluencerCommission(enr);
@@ -11786,7 +11656,6 @@ document.addEventListener("keydown", e => {
   if (rotationModalBackdrop.classList.contains("open")) closeRotationModal();
   if (adSpendModalBackdrop.classList.contains("open")) closeAdSpendModal();
   if (transferModalBackdrop.classList.contains("open")) closeTransferModal();
-  if (scommModalBackdrop.classList.contains("open")) closeSchoolCommModal();
   if (teamModalBackdrop.classList.contains("open")) closeTeamModal();
   if (goalsModalBackdrop.classList.contains("open")) closeGoalsModal();
   if (collaboratorModalBackdrop.classList.contains("open")) closeCollaboratorModal();
@@ -11878,7 +11747,6 @@ document.addEventListener("keydown", e => {
   renderAdSpend();
   renderSchoolTransfers();
   renderEnrollments();
-  renderSchoolCommissions();
   renderCollaborators();
   renderFormsList();
   renderContractsList();

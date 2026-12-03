@@ -362,7 +362,7 @@ function refreshFinDashboardIfVisible() {
   if (sv && sv.classList.contains("active") && currentView === "financeiro") renderFinDashboard();
 }
 /* qualquer alteração no Financeiro (parcela paga, despesa, comissão…) reflete no dashboard */
-["renderFinanceiroOverview", "renderExpenses", "renderReceivables", "renderCommissions", "renderInfluencerCommissions", "renderSchoolCommissions", "renderSchoolTransfers", "renderAdSpend"].forEach(name => {
+["renderFinanceiroOverview", "renderExpenses", "renderReceivables", "renderCommissions", "renderInfluencerCommissions", "renderSchoolTransfers", "renderAdSpend"].forEach(name => {
   const original = window[name];
   if (typeof original !== "function") return;
   window[name] = function (...args) {
