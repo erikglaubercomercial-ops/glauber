@@ -22,8 +22,8 @@ function canAccessView(view) {
   if (view === "usuarios") return session.role === "ADM";
   /* Minhas comissões: planilha de acompanhamento do consultor (só as dele; o banco devolve apenas as linhas dele) */
   if (view === "mincomissoes") return session.role === "Consultor" || session.role === "Influencer" || hasModuleAccess(session.role, "financeiro");
-  /* Regras e guias: Consultor e Influencer veem o guia do seu papel; ADM, Gerente e Financeiro veem os dois (Sócio já passou acima) */
-  if (view === "regras") return ["Consultor", "Influencer", "ADM", "Gerente"].includes(session.role) || hasModuleAccess(session.role, "financeiro");
+  /* Regras e guias: qualquer pessoa logada abre a tela. Quais guias aparecem depende da função (regras-guias.js): comissões só para quem recebe/gere comissão; o Manifesto (seção Marca) para todos os colaboradores */
+  if (view === "regras") return true;
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";

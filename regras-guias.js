@@ -1,7 +1,10 @@
-/* Regras e guias — telas com as regras de comissão para consultores e influenciadores.
-   • Conteúdo: regras-conteudo.js (gerado a partir dos guias em PDF). Cada papel vê só o seu guia
-     (Consultor → consultores; Influencer → influenciadores). ADM, Gerente, Financeiro e Sócio veem os dois
-     e uma aba "Leituras" com quem já marcou "Li e entendi" na versão atual.
+/* Regras e guias — tela com os guias da empresa, separados por ASSUNTO (SECOES, mais abaixo):
+   • Comissões e pagamentos: regras de comissão para consultores e influenciadores (regras-conteudo.js, gerado a partir dos guias em PDF).
+     Cada papel vê só o seu guia (Consultor → consultores; Influencer → influenciadores). ADM, Gerente, Financeiro e Sócio veem os dois
+     e uma aba "Quem já leu" com quem já marcou "Li e entendi" na versão atual.
+   • Marca: Manifesto Peregrinos (regras-marca.js), de leitura para todos os colaboradores (o Influencer não vê). Sem "Li e entendi".
+     O Manual da marca entra aqui quando for publicado.
+   • O seletor de assunto só aparece quando a pessoa tem acesso a mais de um.
    • Números ao vivo: percentuais e mínimo do aluno vêm de get_regras_comissao() (commission_settings), para o
      guia nunca contradizer o que o CRM calcula. Os exemplos continuam fictícios.
    • Leitura: registrar_leitura_regras() grava por usuário, guia e versão (tabela regras_leituras). Ao subir a versão
@@ -42,17 +45,48 @@
   /* ---------- quem vê o quê ---------- */
   const sess = () => (typeof session !== "undefined" ? session : null);
   const emVisaoComo = () => typeof viewAs !== "undefined" && !!viewAs.active;
-  const ehGestor = () => { if (PUB()) return false; const s = sess(); return !!s && s.role !== "Consultor" && s.role !== "Influencer"; };
+  /* Guias com "Li e entendi" e aviso no menu (só os de comissão). Os guias da seção Marca são só de leitura. */
+  const GUIAS_COM_LEITURA = ["consultor", "influenciador"];
+  /* Assuntos da tela. Para criar um novo (ou acrescentar um guia a um assunto), basta listar aqui o id do guia
+     (que precisa existir em RG_CONTEUDO.guias) e dizer quem pode abri-lo em guiasDoUsuario(). */
+  const ICO_SEC = {
+    comissoes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.8 9.2a3 3 0 0 0-2.8-1.7c-1.7 0-3 .9-3 2.2s1.3 1.9 3 2.3 3 1 3 2.3-1.3 2.2-3 2.2a3 3 0 0 1-2.8-1.7M12 6v1.5m0 9V18"/></svg>',
+    marca: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.1 5.5-5.5 2.1 2.1-5.5z"/></svg>',
+  };
+  const SECOES = [
+    { id: "comissoes", rotulo: "Comissões e pagamentos", guias: ["consultor", "influenciador"] },
+    { id: "marca", rotulo: "Marca", guias: ["manifesto"] },
+  ];
+  /* quem enxerga os guias de comissão: Consultor, Influencer, ADM, Gerente, Financeiro e Sócio (as demais funções só veem a Marca) */
+  const veComissoes = () => {
+    const s = sess();
+    if (!s) return false;
+    if (["Consultor", "Influencer", "ADM", "Gerente"].includes(s.role)) return true;
+    return (typeof hasModuleAccess === "function" && hasModuleAccess(s.role, "financeiro")) || (typeof isSocioSession === "function" && isSocioSession());
+  };
+  const ehGestor = () => { if (PUB()) return false; const s = sess(); return !!s && veComissoes() && s.role !== "Consultor" && s.role !== "Influencer"; };
   const precisaLer = () => { if (PUB()) return false; const s = sess(); return !!s && (s.role === "Consultor" || s.role === "Influencer") && !emVisaoComo(); };
   function guiasDoUsuario() {
     if (PUB()) return ["influenciador"];
     const s = sess();
     if (!s) return [];
-    if (s.role === "Consultor") return ["consultor"];
-    if (s.role === "Influencer") return ["influenciador"];
-    return ["consultor", "influenciador"];
+    const out = [];
+    if (s.role === "Consultor") out.push("consultor");
+    else if (s.role === "Influencer") out.push("influenciador");
+    else if (veComissoes()) out.push("consultor", "influenciador");
+    /* o manifesto é de uso interno: todos os colaboradores leem; o influenciador (parceiro) não */
+    if (s.role !== "Influencer" && C() && C().guias.manifesto) out.push("manifesto");
+    return out.filter(g => C() && C().guias[g]);
+  }
+  /* assuntos que esta pessoa pode abrir, cada um só com os guias a que ela tem acesso */
+  function secoesDoUsuario() {
+    const meus = guiasDoUsuario();
+    return SECOES.map(s => ({ ...s, guias: s.guias.filter(g => meus.includes(g)) })).filter(s => s.guias.length);
   }
   const capsDoGuia = () => (C() && C().guias[est.guia] ? C().guias[est.guia].caps : []);
+  /* título do capítulo sem os marcadores [[destaque]] (usado na busca) e com o destaque em laranja (na tela) */
+  const h1Texto = h => String(h || "").replace(/\[\[|\]\]/g, "");
+  const h1Html = h => String(h || "").replace(/\[\[(.+?)\]\]/g, '<span class="mf-o">$1</span>');
 
   /* ---------- números ao vivo ---------- */
   const fmtPct = n => String(Math.round(n * 10) / 10).replace(".", ",");
@@ -128,7 +162,7 @@
   function atualizarPonto() {
     const dot = $("rg-nav-dot");
     if (!dot) return;
-    dot.hidden = !(precisaLer() && est.lidas && guiasDoUsuario().some(g => !est.lidas[g]));
+    dot.hidden = !(precisaLer() && est.lidas && guiasDoUsuario().filter(g => GUIAS_COM_LEITURA.includes(g)).some(g => !est.lidas[g]));
   }
   /* chamado pelo script.js depois do login: acende o aviso no menu se ainda não leu a versão atual */
   window.regrasInitBadge = async function () {
@@ -196,7 +230,7 @@
       const comEspaco = h => h.replace(/<(\/?)(div|p|td|th|tr|li|dt|dd|h[1-6]|text|section|table|tbody|thead|b|span)\b/g, " <$1$2");
       tmp.innerHTML = `<div class="rg-lead">${comEspaco(aplicar(cap.lead, V))}</div>${comEspaco(aplicar(cap.html, V))}`;
       const lead = limpa(tmp.querySelector(".rg-lead").textContent);
-      out.push({ guia, cap: cap.id, capTitulo: cap.titulo, id: "", titulo: limpa(cap.h1), texto: lead });
+      out.push({ guia, cap: cap.id, capTitulo: cap.titulo, id: "", titulo: limpa(h1Texto(cap.h1)), texto: lead });
       blocos(tmp).forEach(b => out.push({ guia, cap: cap.id, capTitulo: cap.titulo, id: b.id, titulo: b.titulo || cap.titulo, texto: b.texto }));
     });
     out.forEach(e => { e.n = norm(e.titulo + " " + e.texto); e.nt = norm(e.titulo); });
@@ -237,7 +271,7 @@
 
   /* ---------- telas ---------- */
   function lidoHtml(guia, ondeToc) {
-    if (!precisaLer()) return "";
+    if (!precisaLer() || !GUIAS_COM_LEITURA.includes(guia)) return "";
     const lido = est.lidas && est.lidas[guia];
     if (ondeToc) return `<div class="rg-toc-lido ${lido ? "ok" : ""}">${lido ? "✓ Lido em " + dmy(lido) : "Ainda não marcado como lido"}</div>`;
     const rot = C().rotulo;
@@ -249,14 +283,14 @@
     const caps = capsDoGuia();
     const i = Math.max(0, caps.findIndex(c => c.id === est.cap));
     const cap = caps[i], V = vars();
-    const toc = caps.map((c, k) => `<button type="button" class="rg-toc-i ${c.id === cap.id ? "on" : ""}" data-rg-cap="${esc(c.id)}"><span class="rg-toc-n">${k + 1}</span><span>${esc(c.titulo)}</span></button>`).join("");
+    const toc = caps.map((c, k) => `<button type="button" class="rg-toc-i ${c.id === cap.id ? "on" : ""}" data-rg-cap="${esc(c.id)}"><span class="rg-toc-n">${esc(c.n != null ? c.n : k + 1)}</span><span>${esc(c.titulo)}</span></button>`).join("");
     const ant = caps[i - 1], prox = caps[i + 1];
     const ultimo = i === caps.length - 1;
     return `<div class="rg-layout">
       <nav class="rg-toc" aria-label="Capítulos"><div class="rg-toc-h">Capítulos</div>${toc}${lidoHtml(est.guia, true)}</nav>
       <div class="rg-col">
         <div class="rg-doc" id="rg-doc"><div class="rg-body" id="rg-body">
-          <div class="kicker">${cap.kicker}</div><h1>${cap.h1}</h1><p class="lead">${aplicar(cap.lead, V)}</p>${aplicar(cap.html, V)}
+          <div class="kicker">${cap.kicker}</div><h1>${h1Html(cap.h1)}</h1><p class="lead">${aplicar(cap.lead, V)}</p>${aplicar(cap.html, V)}
         </div></div>
         <div class="rg-pager">
           ${ant ? `<button type="button" class="rg-pg" data-rg-cap="${esc(ant.id)}">‹ <span><small>Anterior</small>${esc(ant.titulo)}</span></button>` : "<span></span>"}
@@ -303,21 +337,30 @@
   }
 
   function esqueleto() {
-    const c = C(), guias = guiasDoUsuario();
+    const c = C(), secoes = secoesDoUsuario();
+    /* assunto aberto: o do guia atual (a aba "Quem já leu" também é de Comissões) */
+    const sec = secoes.find(s => s.guias.includes(est.guia)) || secoes[0];
+    const gestorComissoes = ehGestor() && sec.id === "comissoes";
     const tabs = [];
-    if (guias.length > 1 || ehGestor()) {
-      guias.forEach(g => tabs.push(`<button type="button" class="rg-tab ${est.aba === "guia" && est.guia === g ? "on" : ""}" data-rg-guia="${g}">${esc(c.guias[g].curto)}</button>`));
-      if (ehGestor()) tabs.push(`<button type="button" class="rg-tab ${est.aba === "leituras" ? "on" : ""}" data-rg-aba="leituras">Quem já leu</button>`);
+    if (sec.guias.length > 1 || gestorComissoes) {
+      sec.guias.forEach(g => tabs.push(`<button type="button" class="rg-tab ${est.aba === "guia" && est.guia === g ? "on" : ""}" data-rg-guia="${g}">${esc(c.guias[g].curto)}</button>`));
+      if (gestorComissoes) tabs.push(`<button type="button" class="rg-tab ${est.aba === "leituras" ? "on" : ""}" data-rg-aba="leituras">Quem já leu</button>`);
     }
-    const sub = est.aba === "leituras" ? "Acompanhamento de leitura dos guias" : esc(c.guias[est.guia].titulo);
+    /* seletor de assunto: só aparece quando a pessoa tem mais de um (ex.: Comissões e Marca) */
+    const pilulas = secoes.length > 1
+      ? `<div class="rg-secoes" role="tablist" aria-label="Assunto">${secoes.map(s => `<button type="button" class="rg-secao ${s.id === sec.id ? "on" : ""}" role="tab" aria-selected="${s.id === sec.id}" data-rg-secao="${esc(s.id)}">${ICO_SEC[s.id] || ""}<span>${esc(s.rotulo)}</span></button>`).join("")}</div>`
+      : "";
+    const guia = c.guias[est.guia];
+    const sub = est.aba === "leituras" ? "Acompanhamento de leitura dos guias" : esc(guia.titulo);
     const pub = PUB();
     const tituloTela = pub && pub.titulo ? esc(pub.titulo) : "Regras e guias";
-    const subTela = pub && pub.subtitulo ? esc(pub.subtitulo) : `${sub} · versão de ${esc(c.rotulo)}`;
+    const subTela = pub && pub.subtitulo ? esc(pub.subtitulo) : `${sub} · versão de ${esc(guia.rotulo || c.rotulo)}`;
     return `<div class="rg-wrap">
       <div class="rg-top">
         <div><h2 class="rg-h">${tituloTela}</h2><p class="rg-sub">${subTela}</p></div>
-        ${est.aba === "guia" ? `<label class="rg-search">${ICO_BUSCA}<input type="search" id="rg-q" placeholder="Buscar nas regras… (ex.: retida, dia 15, escola)" value="${esc(est.busca)}" autocomplete="off"></label>` : ""}
+        ${est.aba === "guia" ? `<label class="rg-search">${ICO_BUSCA}<input type="search" id="rg-q" placeholder="${esc(guia.busca || "Buscar nas regras… (ex.: retida, dia 15, escola)")}" value="${esc(est.busca)}" autocomplete="off"></label>` : ""}
       </div>
+      ${pilulas}
       ${tabs.length ? `<div class="rg-tabs">${tabs.join("")}</div>` : ""}
       <div id="rg-main"></div>
     </div>`;
@@ -385,6 +428,11 @@
     desenharTudo();
     rolaTopo();
   }
+  /* troca de assunto (Comissões e pagamentos ↔ Marca): abre o primeiro guia dele que a pessoa pode ver */
+  function trocarSecao(id) {
+    const s = secoesDoUsuario().find(x => x.id === id);
+    if (s) trocarGuia(s.guias[0]);
+  }
 
   /* ---------- entrada da tela (chamada pelo switchView) ---------- */
   window.renderRegras = function () {
@@ -396,6 +444,12 @@
     const pend = est.pendente; est.pendente = null;
     if (!est.guia || !guias.includes(est.guia)) est.guia = guias[0];
     if (pend && pend.guia && guias.includes(pend.guia)) est.guia = pend.guia;
+    /* atalho sem guia (ex.: "Como funciona" em Minhas comissões): se o guia aberto da última vez não tem esse capítulo
+       (ex.: o Manifesto), vai para o guia que tem */
+    if (pend && !pend.guia && !(C().guias[est.guia].caps || []).some(c => c.id === pend.cap)) {
+      const alvo = guias.find(g => C().guias[g].caps.some(c => c.id === pend.cap));
+      if (alvo) est.guia = alvo;
+    }
     est.aba = "guia"; est.busca = "";
     const caps = capsDoGuia(), salvo = PUB() ? null : store.get("rg-cap-" + est.guia);
     est.cap = pend && caps.some(c => c.id === pend.cap) ? pend.cap : (caps.some(c => c.id === est.cap) ? est.cap : (caps.some(c => c.id === salvo) ? salvo : caps[0].id));
@@ -424,9 +478,10 @@
     if (go) { ev.preventDefault(); window.regrasIr(go.getAttribute("data-rg-go"), go.getAttribute("data-rg-guia") || undefined); return; }
     const root = $("rg-root");
     if (!root || !root.contains(ev.target)) return;
-    const t = ev.target.closest("[data-rg-guia],[data-rg-aba],[data-rg-cap],[data-rg-open],[data-rg-lido],[data-rg-lfiltro]");
+    const t = ev.target.closest("[data-rg-secao],[data-rg-guia],[data-rg-aba],[data-rg-cap],[data-rg-open],[data-rg-lido],[data-rg-lfiltro]");
     if (!t) return;
-    if (t.hasAttribute("data-rg-guia")) trocarGuia(t.getAttribute("data-rg-guia"));
+    if (t.hasAttribute("data-rg-secao")) trocarSecao(t.getAttribute("data-rg-secao"));
+    else if (t.hasAttribute("data-rg-guia")) trocarGuia(t.getAttribute("data-rg-guia"));
     else if (t.hasAttribute("data-rg-aba")) {
       est.aba = "leituras"; est.busca = ""; est.leituras = null; desenharTudo();
       supabase.rpc("get_leituras_regras", { p_versao: C().versao }).then(({ data, error }) => {
