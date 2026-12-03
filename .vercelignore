@@ -1,2 +1,5 @@
 # Deploy do CRM: não publicar o código do bot do Instagram (ele tem projeto próprio na Vercel)
 instagram-bot/
+
+# Testes do gerador de relatórios (só para desenvolvimento)
+testes/

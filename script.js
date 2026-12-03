@@ -24,6 +24,8 @@ function canAccessView(view) {
   if (view === "mincomissoes") return session.role === "Consultor" || session.role === "Influencer" || hasModuleAccess(session.role, "financeiro");
   /* Regras e guias: qualquer pessoa logada abre a tela. Quais guias aparecem depende da função (regras-guias.js): comissões só para quem recebe/gere comissão; o Manifesto (seção Marca) para todos os colaboradores */
   if (view === "regras") return true;
+  /* Relatórios: gerador de relatórios com valores, comissões e lucro de todos — quem acessa o módulo Financeiro (ADM; Sócio entra pela regra geral lá em cima) */
+  if (view === "relatorios") return hasModuleAccess(session.role, "financeiro");
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";
@@ -288,6 +290,7 @@ function switchView(view) {
   if (view === "financeiro" && typeof showFinanceiroDashboard === "function") showFinanceiroDashboard();
   if (view === "mincomissoes" && typeof renderMinhasComissoes === "function") renderMinhasComissoes();
   if (view === "regras" && typeof renderRegras === "function") renderRegras();
+  if (view === "relatorios" && typeof renderRelatorios === "function") renderRelatorios();
   if (view === "mensagens" && typeof renderMensagens === "function") renderMensagens();
   if (view === "posvenda" && typeof renderPosVenda === "function") renderPosVenda();
   if (view === "colaboradores" && typeof showTimeTab === "function") {
@@ -348,7 +351,7 @@ const DEFAULT_MENU_STRUCTURE = {
       { id: "mkt", children: ["mapamental"] },
       { id: "appacomp" },
     ] },
-    { id: "fin", items: [{ id: "financeiro" }] },
+    { id: "fin", items: [{ id: "financeiro" }, { id: "relatorios" }] },
   ],
 };
 
@@ -391,6 +394,7 @@ function applyMenuStructure(structure) {
   const agendaEl = navElementFor("agenda");
   const pipelineEl = navElementFor("pipeline");
   if (agendaEl && pipelineEl && !inStructure("agenda")) nav.insertBefore(agendaEl, pipelineEl.nextSibling);
+  const relEl = navElementFor("relatorios");
   (structure.sections || []).forEach(section => {
     const label = document.querySelector(`#sidebar-nav .nav-label[data-nav-section="${section.id}"]`);
     if (!label) return;
@@ -412,6 +416,9 @@ function applyMenuStructure(structure) {
       });
     });
   });
+  /* Relatórios ainda fora do menu salvo pelo ADM: fica logo depois de Financeiro */
+  const finEl = navElementFor("financeiro");
+  if (relEl && finEl && !inStructure("relatorios")) nav.insertBefore(relEl, finEl.nextSibling);
 }
 
 function serializeMenuStructure() {
@@ -5761,6 +5768,7 @@ function adSpendFromDb(r) {
     id: r.id, channel: r.channel || "Outro", amount: Number(r.amount) || 0,
     currency: r.currency || "EUR", amountOrig: Number(r.amount_orig ?? r.amount) || 0,
     fxRate: r.fx_rate == null ? null : Number(r.fx_rate),
+    origem: r.origem || null,
     spendDate: r.spend_date, notes: r.notes || "",
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
   };
@@ -5769,6 +5777,7 @@ function adSpendToDb(a) {
   return {
     id: a.id, channel: a.channel, amount: a.amount,
     currency: a.currency || "EUR", amount_orig: a.amountOrig ?? a.amount, fx_rate: a.fxRate ?? null,
+    origem: a.origem || null,
     spend_date: a.spendDate, notes: a.notes,
     created_at: new Date(a.createdAt).toISOString(),
   };
@@ -8188,7 +8197,7 @@ function renderAdSpend() {
   list.forEach(a => {
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td class="cell-primary">${escapeHtml(a.channel)}</td>
+      <td class="cell-primary">${escapeHtml(a.channel)}${a.origem ? `<div class="cell-muted" style="font-size:12px;font-weight:600;">${escapeHtml(a.origem)}</div>` : ""}</td>
       ${adSpendCellReal(a)}
       ${adSpendCellEuro(a)}
       <td class="cell-muted">${formatDate(a.spendDate)}</td>
@@ -8221,8 +8230,17 @@ function adSpendUpdateModalUi() {
 ["adspend-field-currency", "adspend-field-amount", "adspend-field-rate"].forEach(id =>
   document.getElementById(id).addEventListener("input", adSpendUpdateModalUi));
 
+/* campanha / origem: lista de origens do CRM (+ a que já estiver gravada, mesmo que tenha sido apagada da lista) */
+function adSpendFillOrigem(atual) {
+  const sel = document.getElementById("adspend-field-origem");
+  const nomes = SOURCES.slice();
+  if (atual && !nomes.includes(atual)) nomes.push(atual);
+  sel.innerHTML = `<option value="">Gasto geral (sem campanha)</option>` + nomes.map(n => `<option value="${escapeHtml(n).replace(/"/g, "&quot;")}">${escapeHtml(n)}</option>`).join("");
+  sel.value = atual || "";
+}
 function openAdSpendModal(id) {
   adSpendForm.reset();
+  adSpendFillOrigem(id ? ((adSpend.find(x => x.id === id) || {}).origem || "") : "");
   if (id) {
     const a = adSpend.find(x => x.id === id);
     if (!a) return;
@@ -8269,6 +8287,7 @@ adSpendForm.addEventListener("submit", async e => {
     amount: currencyChosen === "BRL" ? round2(typed / rate) : typed,
     spendDate: document.getElementById("adspend-field-date").value,
     notes: document.getElementById("adspend-field-notes").value.trim(),
+    origem: document.getElementById("adspend-field-origem").value || null,
     createdAt: id ? (adSpend.find(x => x.id === id) || {}).createdAt || Date.now() : Date.now(),
   };
   if (id) {
