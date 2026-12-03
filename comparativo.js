@@ -190,7 +190,7 @@ function renderSchoolComparison(rawSchools, itemsFor, shift, opts) {
           ${(() => {
             const p25 = items.filter(cmpIs25Weeks).map(cmpShownPrice);
             if (p25.length) return `<span class="cmp-card-tag">${esc(L.weeks25 || "25 semanas")} · ${money(Math.min(...p25))}</span>`;
-            return prices.length ? `<span class="cmp-card-tag">${esc(L.from)} ${money(Math.min(...prices))}</span>` : "";
+            return prices.length ? `<span class="cmp-card-tag">${money(Math.min(...prices))}</span>` : "";
           })()}
         </div>
         <div class="cmp-card-body">
