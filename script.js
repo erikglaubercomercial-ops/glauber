@@ -12,7 +12,9 @@ function canAccessView(view) {
      enquanto, sem nenhum conteúdo real por trás; quando ganharem
      funcionalidade de verdade, passam a exigir permissão por função
      como os demais módulos */
-  if (view === "formularios" || view === "templates" || view === "areaaluno") return true;
+  if (view === "formularios" || view === "areaaluno") return true;
+  /* Templates de e-mail: o influenciador não usa esta tela (as demais funções seguem como estavam) */
+  if (view === "templates") return session.role !== "Influencer";
   /* Meus links: cada usuário tem a própria página de links da bio */
   if (view === "linkbio") return true;
   /* Mensagens internas: qualquer usuário ativo envia e recebe */
@@ -34,9 +36,9 @@ function canAccessView(view) {
   /* Time: a Arena dos Times é para todo o time (competição); o cadastro de colaboradores segue a permissão do módulo */
   if (view === "colaboradores") return session.role !== "Influencer";
   if (view === "leadsparados") return session.role === "ADM" || session.role === "Gerente";
-  /* uso do App de Intercâmbio: ADM/Gerente veem tudo; o Consultor vê só o dashboard de números
-     (sem leads/usuários do app). Quem restringe de verdade são as funções app_* do Supabase. */
-  if (view === "appacomp") return session.role === "ADM" || session.role === "Gerente" || session.role === "Influencer";
+  /* uso do App de Intercâmbio: só ADM e Gerente (o influenciador não precisa desta tela).
+     Quem restringe de verdade são as funções app_* do Supabase. */
+  if (view === "appacomp") return session.role === "ADM" || session.role === "Gerente";
   if (view === "meusleads") return hasModuleAccess(session.role, "leads");
   if (view === "escolas") return hasModuleAccess(session.role, "produtos") || hasModuleAccess(session.role, "cotacao");
   return hasModuleAccess(session.role, view);
@@ -1897,6 +1899,17 @@ function isOwnLeadsOnly() {
   return !!(session && session.role === "Consultor");
 }
 
+/* o influenciador não é "dono" (consultor_id) de lead nenhum: os leads dele são os da origem dele, e o banco já
+   entrega só esses. Por isso, para ele, "Meus leads" mostra todos os que ele captou, qualquer que seja o consultor
+   que está atendendo, e a lista ganha o filtro por consultor. */
+function isInfluencerSession() {
+  return !!(session && session.role === "Influencer");
+}
+/* lista restrita aos leads em que consultor_id = eu (Consultor, ou "Meus leads" de quem normalmente vê todos) */
+function leadsOwnOnlyActive() {
+  return (isOwnLeadsOnly() || leadsOwnOnlyMode) && !isInfluencerSession();
+}
+
 /* quem pode ser dono de lead/negócio (aparece nos filtros e listas de
    atribuição de consultor) — Consultor sempre, Gerente também */
 function isSellRole(role) {
@@ -1927,12 +1940,20 @@ function renderLeadFilterOptions() {
   statusSel.value = currentStatus;
   sourceSel.innerHTML = `<option value="">Origem (todas)</option>` + SOURCES.map(s => `<option value="${s}">${s}</option>`).join("");
 
-  if (isOwnLeadsOnly() || leadsOwnOnlyMode) {
+  if (leadsOwnOnlyActive()) {
     consultorSel.style.display = "none";
   } else {
     consultorSel.style.display = "";
-    const consultants = users.filter(u => isSellRole(u.role));
-    consultorSel.innerHTML = `<option value="">Consultor (todos)</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+    let consultants, semConsultor = "";
+    if (isInfluencerSession()) {
+      /* influenciador: só os consultores que atendem leads dele (e "Sem consultor", se houver lead ainda sem dono) */
+      const donos = new Set(leads.filter(l => l.active !== false && l.consultorId).map(l => l.consultorId));
+      consultants = users.filter(u => donos.has(u.id)).slice().sort((a, b) => a.name.localeCompare(b.name));
+      if (leads.some(l => l.active !== false && !l.consultorId)) semConsultor = `<option value="__none">${escapeHtml(t("appt.noConsultor"))}</option>`;
+    } else {
+      consultants = users.filter(u => isSellRole(u.role));
+    }
+    consultorSel.innerHTML = `<option value="">Consultor (todos)</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("") + semConsultor;
   }
 
   /* onchange (e não addEventListener): esta função roda a cada abertura da tela, sem empilhar ouvintes */
@@ -1997,7 +2018,7 @@ const leadsSearchInput = document.getElementById("leads-search-input");
 const leadsSearchResults = document.getElementById("leads-search-results");
 
 function visibleLeadsBase() {
-  const ownOnly = isOwnLeadsOnly() || leadsOwnOnlyMode;
+  const ownOnly = leadsOwnOnlyActive();
   return leads.filter(l => {
     if (ownOnly && l.consultorId !== session.id) return false;
     if (l.active === false) return false;
@@ -2095,7 +2116,7 @@ function getFilteredLeads() {
     if (search && !leadMatchesSearch(l, search)) return false;
     if (status && (l.status || "Novo") !== status) return false;
     if (source && l.source !== source && l.source2 !== source) return false;
-    if (consultorId && l.consultorId !== consultorId) return false;
+    if (consultorId === "__none" ? l.consultorId : (consultorId && l.consultorId !== consultorId)) return false;
     if (dateFrom && l.createdAt < new Date(`${dateFrom}T00:00:00`).getTime()) return false;
     if (dateTo && l.createdAt > new Date(`${dateTo}T23:59:59`).getTime()) return false;
     if (recentLimit && l.createdAt < recentLimit) return false;

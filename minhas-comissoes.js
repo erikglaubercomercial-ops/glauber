@@ -15,7 +15,8 @@
   const temGanhos = () => !!(ganhos && (ganhos.socio_pct != null || (ganhos.socios || []).length > 0));
   /* ADM/Financeiro/Sócio: veem as linhas de todos os consultores (com filtro por consultor), sem precisar trocar a visão */
   const modoGestor = () => !!(typeof session !== "undefined" && session && session.role !== "Consultor" && session.role !== "Influencer");
-  /* Influenciador: vê só as comissões da origem dele (RPC get_comissoes_influenciador). Em "Ver como", mostra todas (só leitura). */
+  /* Influenciador: vê as vendas da origem dele e a etapa da comissão de cada uma (RPC get_comissoes_influenciador; a venda que
+     ainda não tem comissão gerada aparece como "Em cálculo", como já acontece com as consultoras). Em "Ver como", mostra todas (só leitura). */
   const ehInf = () => !!(typeof session !== "undefined" && session && session.role === "Influencer");
   let inf = null;
   /* "Ver como" uma pessoa: o banco continua sabendo que é o ADM, então a pessoa vista vai como parâmetro */
@@ -328,6 +329,8 @@
   function sitInf(l, min) {
     const total = Number(l.comissao) || 0, pago = Number(l.pago) || 0, resta = Math.max(0, Math.round((total - pago) * 100) / 100);
     if (l.status === "Pago") return { key: "paga", rotulo: "Paga", resta: 0, nota: l.pago_em ? "em " + dmy(new Date(l.pago_em)) : "" };
+    /* venda realizada que ainda não tem linha de comissão: aparece na lista para o influenciador acompanhar a etapa */
+    if (l.status === "Em cálculo") return { key: "calculo", rotulo: "Em cálculo", resta: 0, nota: "Venda realizada. O valor da comissão ainda está sendo definido pelo financeiro" };
     const aluno = Number(l.cliente_pago) || 0, escola = (Number(l.enviado_escola) || 0) > 0;
     const parcial = pago > 0.005 ? "Já recebeu " + money(pago) + "; falta " + money(resta) + ". " : "";
     if (aluno + 0.005 >= min && escola) return { key: pago > 0.005 ? "parcial" : "liberada", rotulo: pago > 0.005 ? "Paga em parte" : "Liberada", resta, nota: parcial + "O restante entra no próximo pagamento" };
@@ -350,7 +353,8 @@
     const ret = base.filter(l => l.sit.key === "prevista" || l.sit.key === "retida");
     const soma = (arr, k) => Math.round(arr.reduce((a, l) => a + (Number(k === "resta" ? l.sit.resta : l[k]) || 0), 0) * 100) / 100;
     const cnt = ks => base.filter(l => ks.includes(l.sit.key)).length;
-    const chipsDef = [["", "Todas", base.length], ["liberada", "Liberada", cnt(["liberada", "parcial"])], ["retida", "Retida", cnt(["prevista", "retida"])], ["paga", "Paga", cnt(["paga"])]];
+    const calc = base.filter(l => l.sit.key === "calculo");
+    const chipsDef = [["", "Todas", base.length], ["liberada", "Liberada", cnt(["liberada", "parcial"])], ["retida", "Retida", cnt(["prevista", "retida"])], ["calculo", "Em cálculo", calc.length], ["paga", "Paga", cnt(["paga"])]];
     const casa = l => !filtro.status || (filtro.status === "retida" ? (l.sit.key === "prevista" || l.sit.key === "retida") : filtro.status === "liberada" ? (l.sit.key === "liberada" || l.sit.key === "parcial") : l.sit.key === filtro.status);
     const lista = base.filter(casa);
     const origens = Array.from(new Set(all.map(l => l.origem).filter(Boolean))).sort((a, b) => a.localeCompare(b));
@@ -364,11 +368,13 @@
         ${todos ? `<td class="mc-cli">${esc(l.origem || "—")}</td>` : ""}
         <td class="mc-cli">${typeof leadLink === "function" && !ehInf() ? leadLink(l.lead_id, l.aluno || "—") : esc(l.aluno || "—")}</td>
         <td class="mc-esc">${esc(l.escola || "—")}${turnoTxt(l.turno)}</td>
-        <td class="mc-num">${money(l.comissao)}</td>
+        ${l.sit.key === "calculo"
+          ? '<td class="mc-num"><span class="mc-dim" title="O valor é definido pelo financeiro">A definir</span></td><td class="mc-num mc-dim">—</td><td class="mc-num mc-dim">—</td>'
+          : `<td class="mc-num">${money(l.comissao)}</td>
         <td class="mc-num mc-dim">${money(l.pago)}</td>
-        <td class="mc-num mc-com">${money(l.sit.resta)}</td>
+        <td class="mc-num mc-com">${money(l.sit.resta)}</td>`}
         <td><div class="mc-pg"><div class="mc-pg-top"><b>${money(pg)}</b>${l.parcelas ? `<span>${l.parcelas_pagas}/${l.parcelas} parc.</span>` : ""}</div><div class="mc-bar"><i style="width:${pc}%"></i></div></div></td>
-        <td><span class="mc-pill k-${l.sit.key === "parcial" ? "liberada" : l.sit.key}" data-rg-go="${l.sit.key === "liberada" || l.sit.key === "parcial" || l.sit.key === "paga" ? "pagamento" : "liberacao"}" data-rg-guia="influenciador" title="Ver a regra no guia"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
+        <td><span class="mc-pill k-${l.sit.key === "parcial" ? "liberada" : l.sit.key}" data-rg-go="${l.sit.key === "calculo" ? "tela" : (l.sit.key === "liberada" || l.sit.key === "parcial" || l.sit.key === "paga" ? "pagamento" : "liberacao")}" data-rg-guia="influenciador" title="Ver a regra no guia"><i></i>${l.sit.rotulo}</span>${quando ? `<div class="mc-nota">${esc(quando)}</div>` : ""}</td>
       </tr>`;
     };
     root.innerHTML = `
@@ -376,12 +382,14 @@
       <div class="mc-cards">
         ${mcCard("c-ok", ICO.ok, "Liberada a receber", money(soma(lib, "resta")), `Próximo pagamento: <b>${dmy(prox)}</b>`, lib.length)}
         ${mcCard("c-wait", ICO.clock, "Retida", money(soma(ret, "resta")), "Aguardando o aluno ou a escola", ret.length)}
+        ${calc.length ? mcCard("c-wait", ICO.clock, "Em cálculo", "A definir", "Vendas aguardando o valor da comissão", calc.length) : ""}
         ${mcCard("c-month", ICO.cal, "Já recebido", money(soma(base, "pago")), "Pagamentos já feitos a você", base.filter(l => (Number(l.pago) || 0) > 0).length)}
-        ${mcCard("c-total", ICO.wallet, "Total de comissões", money(soma(base, "comissao")), "Das indicações do período", base.length)}
+        ${mcCard("c-total", ICO.wallet, "Total de comissões", money(soma(base, "comissao")), "Das indicações do período", base.length - calc.length)}
       </div>
       <details class="mc-info"><summary>${ICO.info}<span>Como a comissão é liberada e paga</span></summary>
         <ul>
           <li><b>Liberação:</b> a comissão libera quando o aluno indicado já pagou <b>${money(min)}</b> <u>e</u> o valor da escola foi pago. Se um dos dois faltar, ela fica retida, e a coluna Situação mostra o motivo.</li>
+          <li><b>Em cálculo:</b> a venda já foi realizada e o financeiro ainda vai definir o valor da comissão. Quando definir, a linha passa para Retida ou Liberada.</li>
           <li><b>Pagamento:</b> quinzenal, no dia <b>15</b> e no <b>último dia útil</b> do mês.</li>
           <li><b>Valor:</b> definido pela sua origem (valor fixo por turno AM/PM ou percentual da venda).</li>
         </ul>
@@ -400,7 +408,7 @@
           <tbody>${lista.map(linha).join("")}</tbody>
           <tfoot><tr><td colspan="${todos ? 4 : 3}">${lista.length} linha(s)</td><td class="r">${money(soma(lista, "comissao"))}</td><td class="r">${money(soma(lista, "pago"))}</td><td class="r mc-com">${money(soma(lista, "resta"))}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
-        ${lista.length === 0 ? '<div class="mc-empty">' + (all.length === 0 ? "Ainda não há comissões para você. Elas aparecem aqui quando um aluno indicado por você fecha a matrícula." : "Nenhuma comissão encontrada com esses filtros.") + "</div>" : ""}
+        ${lista.length === 0 ? '<div class="mc-empty">' + (all.length === 0 ? "Ainda não há vendas das suas indicações. Quando um aluno indicado por você fechar a venda, ela aparece aqui, com a etapa da comissão." : "Nenhuma venda encontrada com esses filtros.") + "</div>" : ""}
       </div>`;
     if (typeof finPerMount === "function") finPerMount("mincom", all.map(l => l.data));
     root._listaI = lista;
