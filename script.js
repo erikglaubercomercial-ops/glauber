@@ -11498,22 +11498,48 @@ function renderUsersDashboard() {
   document.getElementById("users-stat-adm").textContent = users.filter(u => u.role === "ADM").length;
 }
 
-/* influenciador: o nome do login e a origem são o mesmo texto (a visibilidade dos leads usa isso, além do link de divulgação) */
+/* influenciador: o nome do login e a origem são o mesmo texto (a visibilidade dos leads usa isso, além do link de divulgação).
+   O campo de nome NUNCA fica travado: no celular um campo travado (readOnly) não abre o teclado e não dá para renomear.
+   Quem mantém nome e origem ligados é a sincronização abaixo: digitar o nome escolhe sozinho a origem de mesmo nome (ou
+   "Criar origem com o nome acima" se não existir) e escolher uma origem preenche o nome. "Mesmo nome" = mesmo texto sem
+   maiúsculas, espaços e pontuação (é assim que o banco compara), então "Marcelo Nievinski" já liga à origem "marcelonievinski". */
 const infNorm = x => String(x || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 function refreshInfluencerOriginField(role, currentName) {
   const wrap = document.getElementById("user-inf-origin-wrap");
   const sel = document.getElementById("user-field-inf-origin");
   const nameInput = document.getElementById("user-field-name");
+  const preview = document.getElementById("user-inf-origin-preview");
   const show = role === "Influencer";
   wrap.style.display = show ? "" : "none";
-  if (!show) { nameInput.readOnly = false; return; }
+  nameInput.readOnly = false;
+  nameInput.oninput = null;
+  if (preview) preview.textContent = "";
+  if (!show) return;
   const origens = SOURCES.filter(s => sourceInfluencerConfig[s] && sourceInfluencerConfig[s].isInfluencer);
+  const origemDoNome = n => origens.find(s => infNorm(s) === infNorm(n)) || "";
   sel.innerHTML = `<option value="">Criar origem com o nome acima</option>` + origens.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
-  const igual = origens.find(s => infNorm(s) === infNorm(currentName));
-  sel.value = igual || "";
-  nameInput.readOnly = !!sel.value;
-  if (sel.value) nameInput.value = sel.value;
-  sel.onchange = () => { nameInput.readOnly = !!sel.value; if (sel.value) nameInput.value = sel.value; };
+
+  /* origem que este login usa hoje (pelo nome gravado): se o nome mudar, ela deixa de aparecer para ele, a não ser que esteja ligada no quadro de vínculos */
+  const gravado = users.find(x => x.id === document.getElementById("user-id").value);
+  const origemHoje = gravado && gravado.role === "Influencer" ? origemDoNome(gravado.name) : "";
+  const explica = () => {
+    if (!preview) return;
+    const nome = nameInput.value.trim();
+    let txt = "";
+    if (nome) txt = sel.value
+      ? `Ao salvar, o login fica ligado à origem existente "${sel.value}".`
+      : `Ao salvar, será criada a origem nova "${nome}" (de influenciador, com comissão zerada até você configurar em Gerenciar origens).`;
+    if (origemHoje && sel.value !== origemHoje && !(typeof influencerLinks !== "undefined" && influencerLinks[origemHoje] === gravado.id)) {
+      const n = leads.filter(l => l.source === origemHoje || l.source2 === origemHoje).length;
+      if (n) txt += ` Atenção: a origem "${origemHoje}" (${n} lead${n === 1 ? "" : "s"}) só aparecia para este login por ter o mesmo nome. Depois de salvar, ligue-a a ele no quadro "Influenciadores: origem ↔ login" para ele continuar vendo.`;
+    }
+    preview.textContent = txt;
+  };
+
+  sel.value = origemDoNome(currentName);
+  nameInput.oninput = () => { sel.value = origemDoNome(nameInput.value); explica(); };
+  sel.onchange = () => { if (sel.value) nameInput.value = sel.value; explica(); };
+  explica();
 }
 
 function openUserModal(id) {
@@ -11601,7 +11627,7 @@ userForm.addEventListener("submit", async e => {
   u.name = document.getElementById("user-field-name").value.trim();
   if (role === "Influencer") {
     const escolhida = document.getElementById("user-field-inf-origin").value;
-    if (escolhida) u.name = escolhida;
+    if (escolhida && infNorm(escolhida) !== infNorm(u.name)) u.name = escolhida;   /* nome e origem só diferem em maiúsculas/espaços: mantém o que foi digitado */
     /* origem ainda não existe: cria, já marcada como de influenciador (a comissão se configura em Gerenciar origens) */
     const existente = SOURCES.find(x => infNorm(x) === infNorm(u.name));
     if (!existente && u.name) {
