@@ -1008,7 +1008,49 @@ pipelineSearchInput.addEventListener("input", () => {
   }, 180);
 });
 
+/* ---- rolagem do quadro ----
+   renderBoard() apaga e recria todas as colunas e cards — também a cada 30 s na atualização automática e a cada
+   ação (mover card, follow-up, nota...) — e a lista nova de cada coluna nasce com a rolagem em 0: ela voltava ao
+   topo sozinha e a pessoa perdia o lead que estava procurando. Antes de recriar, guarda a posição de cada coluna;
+   depois devolve. Guarda o primeiro card visível (id + distância até o topo da lista), e não só os pixels: lead
+   novo entra no topo da lista (mais recente primeiro) e, contando só pixels, a lista "escorregaria".
+   Se filtro, busca ou consultor mudaram desde o último desenho, é outra lista: recomeça do topo. */
+let boardViewSig = null;
+function boardViewSignature() {
+  const sel = document.getElementById("pipeline-filter-consultor");
+  return JSON.stringify([pipelineQuick || "", sel ? sel.value : "", pipelineSearchQuery]);
+}
+function boardScrollSnapshot() {
+  const snap = { left: boardEl.scrollLeft, lists: {} };
+  boardEl.querySelectorAll(".column-cards").forEach(list => {
+    if (!list.scrollTop) return;
+    const listTop = list.getBoundingClientRect().top;
+    const first = Array.from(list.children).find(c => c.dataset.id && c.getBoundingClientRect().bottom > listTop);
+    snap.lists[list.dataset.stage] = {
+      top: list.scrollTop,
+      id: first ? first.dataset.id : null,
+      offset: first ? first.getBoundingClientRect().top - listTop : 0,
+    };
+  });
+  return snap;
+}
+function boardScrollRestore(snap) {
+  boardEl.scrollLeft = snap.left;
+  boardEl.querySelectorAll(".column-cards").forEach(list => {
+    const s = snap.lists[list.dataset.stage];
+    if (!s) return;
+    const card = s.id ? Array.from(list.children).find(c => c.dataset.id === s.id) : null;
+    /* o card de referência ainda está na lista: devolve ele ao mesmo lugar; saiu (movido/excluído): volta aos mesmos pixels */
+    list.scrollTop = card
+      ? card.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - s.offset
+      : s.top;
+  });
+}
+
 function renderBoard() {
+  const view = boardViewSignature();
+  const scroll = view === boardViewSig ? boardScrollSnapshot() : null;
+  boardViewSig = view;
   boardEl.innerHTML = "";
   const filteredDeals = getFilteredDeals();
   const statusEl = document.getElementById("pipeline-search-status");
@@ -1048,6 +1090,7 @@ function renderBoard() {
   });
 
   renderPipelineDashboard();
+  if (scroll) boardScrollRestore(scroll);
 }
 
 const CARD_CALENDAR_ICON_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`;
