@@ -262,6 +262,7 @@ function initNavigation() {
 function switchView(view) {
   if (!canAccessView(view)) return;
   closeRowMenu();
+  if (currentView === "pipeline" && view !== "pipeline") boardScrollPark();   /* guarda a rolagem do quadro antes de a tela ser escondida */
   currentView = view;
   localStorage.setItem(CURRENT_VIEW_KEY, view);
   document.querySelectorAll(".nav-item[data-view]").forEach(item => {
@@ -272,6 +273,7 @@ function switchView(view) {
   document.querySelectorAll(".view").forEach(section => {
     section.classList.toggle("active", section.id === `view-${sectionId}`);
   });
+  if (view === "pipeline") boardScrollUnpark();   /* tela de volta: devolve a rolagem que ficou guardada */
   document.getElementById("view-title").textContent = t(`nav.${view}`);
   if (view === "dashboard") renderDashboardView();
   if (view === "leads" || view === "meusleads") {
@@ -1014,8 +1016,14 @@ pipelineSearchInput.addEventListener("input", () => {
    topo sozinha e a pessoa perdia o lead que estava procurando. Antes de recriar, guarda a posição de cada coluna;
    depois devolve. Guarda o primeiro card visível (id + distância até o topo da lista), e não só os pixels: lead
    novo entra no topo da lista (mais recente primeiro) e, contando só pixels, a lista "escorregaria".
-   Se filtro, busca ou consultor mudaram desde o último desenho, é outra lista: recomeça do topo. */
+   Se filtro, busca ou consultor mudaram desde o último desenho, é outra lista: recomeça do topo.
+
+   Tela escondida: ao ir para outra tela do CRM (WhatsApp, Leads...) o Pipeline fica com display:none, o navegador não deixa
+   ler a rolagem das listas (devolve 0) e o quadro continua sendo redesenhado a cada 30 s, com listas novas em 0. Por isso a
+   posição é guardada ao sair da tela (boardScrollPark) e devolvida ao voltar (boardScrollUnpark). */
 let boardViewSig = null;
+let boardScrollParked = null;
+function boardIsShown() { return boardEl.getClientRects().length > 0; }
 function boardViewSignature() {
   const sel = document.getElementById("pipeline-filter-consultor");
   return JSON.stringify([pipelineQuick || "", sel ? sel.value : "", pipelineSearchQuery]);
@@ -1046,10 +1054,49 @@ function boardScrollRestore(snap) {
       : s.top;
   });
 }
+function boardScrollPark() {
+  if (boardIsShown()) boardScrollParked = { sig: boardViewSignature(), snap: boardScrollSnapshot() };
+}
+function boardScrollUnpark() {
+  const parked = boardScrollParked;
+  boardScrollParked = null;
+  if (parked && parked.sig === boardViewSignature()) boardScrollRestore(parked.snap);
+}
+
+/* Recarregar a página (F5, ou o navegador descartando a aba que ficou muito tempo em segundo plano) também zera tudo.
+   Por isso a posição é guardada na própria aba (sessionStorage) quando a página vai para segundo plano ou é recarregada,
+   e devolvida no início seguinte — só se foi há poucas horas, pelo mesmo usuário e com o filtro no padrão. */
+const BOARD_SCROLL_KEY = "crm-vendas-pipeline-scroll";
+const BOARD_SCROLL_KEEP_MS = 3 * 60 * 60 * 1000;
+function boardScrollPersist() {
+  if (!session) return;   /* ainda iniciando: não mexe no que já estava guardado */
+  try {
+    const cur = boardIsShown() ? { sig: boardViewSignature(), snap: boardScrollSnapshot() } : boardScrollParked;
+    if (cur && (cur.snap.left || Object.keys(cur.snap.lists).length)) {
+      sessionStorage.setItem(BOARD_SCROLL_KEY, JSON.stringify({ at: Date.now(), user: session.id, sig: cur.sig, snap: cur.snap }));
+    } else {
+      sessionStorage.removeItem(BOARD_SCROLL_KEY);
+    }
+  } catch (e) { /* sem sessionStorage: segue sem guardar */ }
+}
+function boardScrollRecover() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(BOARD_SCROLL_KEY) || "null");
+    sessionStorage.removeItem(BOARD_SCROLL_KEY);
+  } catch (e) { return; }
+  if (!saved || !saved.snap || !session || saved.user !== session.id || Date.now() - saved.at > BOARD_SCROLL_KEEP_MS) return;
+  if (saved.sig !== boardViewSignature()) return;   /* o filtro era outro: não é a mesma lista */
+  if (boardIsShown()) boardScrollRestore(saved.snap);
+  else boardScrollParked = { sig: saved.sig, snap: saved.snap };   /* abriu em outra tela: devolve quando voltar ao Pipeline */
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) boardScrollPersist(); });
+window.addEventListener("pagehide", boardScrollPersist);
 
 function renderBoard() {
   const view = boardViewSignature();
-  const scroll = view === boardViewSig ? boardScrollSnapshot() : null;
+  /* com a tela escondida não dá para ler a rolagem (viria 0): a posição certa já está guardada em boardScrollParked */
+  const scroll = boardIsShown() && view === boardViewSig ? boardScrollSnapshot() : null;
   boardViewSig = view;
   boardEl.innerHTML = "";
   const filteredDeals = getFilteredDeals();
@@ -11838,6 +11885,7 @@ document.addEventListener("keydown", e => {
   renderStageOptions();
   renderPipelineFilterOptions();
   renderBoard();
+  boardScrollRecover();   /* página recarregada há pouco: devolve a rolagem do quadro */
   renderLeadFilterOptions();
   renderLeads();
   startAutoRefreshLeadsDeals();
