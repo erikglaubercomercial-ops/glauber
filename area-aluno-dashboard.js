@@ -62,6 +62,7 @@ const alunoRpcArgs = () => (alunoSpectator ? { p_enr: alunoSpectator } : {});
   loadAlunoDocs();
   loadAlunoVideos();
   loadAlunoProofs();
+  loadAlunoIe();
 
   const { data: fin, error } = await supabase.rpc("aluno_financeiro", alunoRpcArgs());
   if (error) console.error("Erro ao carregar pagamentos:", error);
@@ -197,6 +198,7 @@ function renderAlunoAll() {
   renderAlunoCalendar();
   renderAlunoMessages();
   renderAlunoDocsView();
+  renderAlunoIe();
 }
 
 /* ---- topo: escola, datas, contagem regressiva, anel de pagamento ---- */
@@ -429,6 +431,102 @@ async function alunoDocsChange(e) {
   await loadAlunoDocs();
 }
 ["aluno-docs-list", "aluno-doc-grid"].forEach(id => { const el = $al(id); el.addEventListener("click", alunoDocsClick); el.addEventListener("change", alunoDocsChange); });
+
+/* ---- endereço na Irlanda: o aluno informa onde vai morar quando chegar; a equipe vê na ficha dele ----
+   Lê e grava só por funções do banco (aluno_endereco_irlanda / aluno_salvar_endereco_irlanda), que usam a
+   matrícula do próprio login. O ADM espectador só olha: o formulário e o botão Editar ficam escondidos. */
+let alunoIe = null;          /* endereço salvo; null = ainda não informado */
+let alunoIeLoaded = false;   /* o banco já respondeu */
+let alunoIeEditing = false;  /* formulário aberto por cima de um endereço já salvo */
+
+const alunoIeLines = a => [a.line1, a.line2, [a.city, a.county].filter(Boolean).join(", "), a.eircode].filter(Boolean);
+const alunoIeCode = v => String(v || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+
+async function loadAlunoIe() {
+  const { data, error } = await supabase.rpc("aluno_endereco_irlanda", alunoRpcArgs());
+  if (error) console.error("Erro ao carregar o endereço na Irlanda:", error);
+  alunoIe = !error && data && data.updated_at && (data.line1 || data.city) ? data : null;
+  alunoIeLoaded = true;
+  alunoIeEditing = false;
+  renderAlunoIe();
+}
+
+function renderAlunoIe() {
+  const panel = $al("aluno-ie-panel");
+  if (!panel) return;
+  panel.hidden = !alunoEnr;
+  if (!alunoEnr || !alunoIeLoaded) return;
+  const status = $al("aluno-ie-status");
+  status.hidden = false;
+  status.className = "aluno-doc-status " + (alunoIe ? "ok" : "pending");
+  status.dataset.i18n = alunoIe ? "aluno.ieDone" : "aluno.pending";
+  status.textContent = t(status.dataset.i18n);
+
+  const showForm = !alunoSpectator && (!alunoIe || alunoIeEditing);
+  $al("aluno-ie-form").hidden = !showForm;
+  $al("aluno-ie-saved").hidden = showForm || (!alunoIe && !alunoSpectator);
+  $al("aluno-ie-cancel").hidden = !alunoIe;   /* cancelar só faz sentido por cima de um endereço salvo */
+  if (alunoIe) {
+    $al("aluno-ie-address").innerHTML = alunoIeLines(alunoIe).map(alunoEsc).join("<br>");
+    $al("aluno-ie-updated").textContent = alunoFill(t("aluno.ieUpdatedOn"),
+      { date: new Date(alunoIe.updated_at).toLocaleDateString(alunoLocale(), { day: "2-digit", month: "short", year: "numeric" }) });
+  } else {
+    $al("aluno-ie-address").textContent = t("aluno.ieNone");   /* só aparece para o espectador */
+    $al("aluno-ie-updated").textContent = "";
+  }
+}
+
+function alunoIeFillForm() {
+  const a = alunoIe || {};
+  $al("aluno-ie-line1").value = a.line1 || "";
+  $al("aluno-ie-line2").value = a.line2 || "";
+  $al("aluno-ie-city").value = a.city || "";
+  $al("aluno-ie-county").value = a.county || "";
+  $al("aluno-ie-eircode").value = a.eircode || "";
+  $al("aluno-ie-eircode").setCustomValidity("");
+}
+$al("aluno-ie-edit").addEventListener("click", () => {
+  if (alunoSpectator) return;
+  alunoIeFillForm();
+  alunoIeEditing = true;
+  renderAlunoIe();
+  $al("aluno-ie-line1").focus();
+});
+$al("aluno-ie-cancel").addEventListener("click", () => { alunoIeEditing = false; renderAlunoIe(); });
+$al("aluno-ie-eircode").addEventListener("input", e => e.target.setCustomValidity(""));
+/* Eircode: maiúsculas e o espaço no lugar certo (D02X285 vira D02 X285) */
+$al("aluno-ie-eircode").addEventListener("blur", e => {
+  const c = alunoIeCode(e.target.value);
+  e.target.value = c.length === 7 ? `${c.slice(0, 3)} ${c.slice(3)}` : e.target.value.trim().toUpperCase();
+});
+$al("aluno-ie-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (alunoSpectator || !alunoEnr) return;
+  const eircode = $al("aluno-ie-eircode");
+  const code = alunoIeCode(eircode.value);
+  if (code && code.length !== 7) {
+    eircode.setCustomValidity(t("aluno.ieEircodeError"));
+    eircode.reportValidity();
+    return;
+  }
+  const btn = $al("aluno-ie-save");
+  btn.disabled = true; btn.textContent = t("aluno.ieSaving");
+  const { data, error } = await supabase.rpc("aluno_salvar_endereco_irlanda", {
+    p_line1: $al("aluno-ie-line1").value.trim(), p_line2: $al("aluno-ie-line2").value.trim(),
+    p_city: $al("aluno-ie-city").value.trim(), p_county: $al("aluno-ie-county").value.trim(), p_eircode: code });
+  btn.disabled = false; btn.textContent = t("aluno.ieSave");
+  if (error) {
+    console.error("Erro ao salvar o endereço na Irlanda:", error);
+    const m = error.message || "";
+    alunoToast(/endereco_obrigatorio|cidade_obrigatoria/.test(m) ? t("aluno.ieRequired")
+      : (/eircode_invalido/.test(m) ? t("aluno.ieEircodeError") : t("aluno.ieError")));
+    return;
+  }
+  alunoIe = data;
+  alunoIeEditing = false;
+  renderAlunoIe();
+  alunoToast(t("aluno.ieSaved"));
+});
 
 /* ---- menu lateral: Dashboard e Documentos funcionam; o resto avisa que vem em breve ---- */
 let alunoToastTimer = null;

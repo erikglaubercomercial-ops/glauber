@@ -342,6 +342,14 @@ function fxPlaneUpdate() { /* a barra é calculada pela data real; sem simulaç�
 
 function fxRow(label, value) { return `<div class="fx-r"><span>${label}</span><span>${value}</span></div>`; }
 
+/* endereço do aluno na Irlanda (informado por ele no portal): o cartão só diz SE já foi informado;
+   o endereço completo é dado pessoal e fica em "Ver todos os dados" */
+function fxIeStatus(p, e) {
+  if (p.ireland_address_at) return `<span class="fx-ok">informado em ${fxFull(p.ireland_address_at)}</span>`;
+  const arrived = !!(e && e.arrival_date) && fxDaysUntil(e.arrival_date) < 0;
+  return arrived ? '<span class="fx-wr">ainda não informado</span>' : "ainda não informado";
+}
+
 function fxRenderCards(d) {
   const cards = [];
   const post = fxIsPostSale(d), v = d.viewer || {}, e = d.enrollment, lead = d.lead;
@@ -435,6 +443,7 @@ function fxRenderCards(d) {
       ${fxRow("Login", fxEsc(p.login || e.email || "—"))}
       ${fxRow("Último acesso", p.last_sign_in_at ? fxDateTime(p.last_sign_in_at) : "—")}
       ${fxRow("Mensagens", `${p.messages_total || 0} trocadas${p.unread_from_student ? ` · <span class="fx-wr">${p.unread_from_student} não lida(s)</span>` : ""}`)}
+      ${fxRow("Endereço na Irlanda", fxIeStatus(p, e))}
       ${fxRow("Link do portal", `<a href="${fxEsc(buildAlunoLoginUrl())}" target="_blank" rel="noopener" class="fx-portal-link" title="${fxEsc(buildAlunoLoginUrl())}">${fxEsc(buildAlunoLoginUrl().replace(/^https?:\/\//, ""))}</a>`)}
       <div class="fx-acts"><button type="button" class="btn btn-ghost btn-sm" id="fx-copy-portal">Copiar link do portal</button>${p.active ? '<button type="button" class="btn btn-ghost btn-sm" id="fx-new-pass">Criar nova senha</button>' : '<button type="button" class="btn btn-ghost btn-sm" id="fx-create-access">Criar acesso do aluno</button>'}${(d.viewer || {}).role === "ADM" ? '<button type="button" class="btn btn-ghost btn-sm" id="fx-spectate">👁 Ver portal (espectador)</button>' : ""}<button type="button" class="btn btn-ghost btn-sm" id="fx-copy-link">Copiar link da matrícula</button><button type="button" class="btn btn-ghost btn-sm" id="fx-open-enr">Abrir matrícula</button></div></div>`);
   }
@@ -562,9 +571,11 @@ function fxLocalInput(iso) {
 }
 
 function fxPersonalHtml(p) {
+  const ie = p.ireland || {};   /* endereço informado pelo aluno no portal (não vem para o Influenciador) */
+  const ieText = [[ie.line1, ie.line2].filter(Boolean).join(", "), [ie.city, ie.county].filter(Boolean).join(", "), ie.eircode].filter(Boolean).join(" · ");
   const rows = [["Nome", p.name], ["E-mail", p.email], ["Telefone", p.phone], ["CPF", p.cpf], ["Nascimento", p.birth_date ? fxFull(p.birth_date + "T12:00:00") : ""], ["Nacionalidade", p.nationality],
     ["Passaporte", [p.passport_number, p.passport_issue_date ? "exp. " + fxFull(p.passport_issue_date + "T12:00:00") : "", p.passport_expiry_date ? "val. " + fxFull(p.passport_expiry_date + "T12:00:00") : ""].filter(Boolean).join(" · ")],
-    ["Endereço", [p.address, p.city, p.zip].filter(Boolean).join(" · ")], ["Emergência", [p.emergency_name, p.emergency_phone].filter(Boolean).join(" · ")]];
+    ["Endereço", [p.address, p.city, p.zip].filter(Boolean).join(" · ")], ["Endereço na Irlanda", ieText], ["Emergência", [p.emergency_name, p.emergency_phone].filter(Boolean).join(" · ")]];
   return rows.map(r => `<div class="fx-r"><span>${r[0]}</span><span>${fxEsc(r[1] || "—")}</span></div>`).join("");
 }
 

@@ -3536,6 +3536,22 @@ body > .cmp-public-wrap { width: 100%; min-width: 0; }
 .aluno-chamado-thread { max-height: 360px; overflow-y: auto; margin-bottom: 14px; padding-right: 4px; }
 .aluno-chamado-note { font-size: 12.5px; color: var(--text-muted); margin: 0 0 8px; }
 .aluno-spectator #aluno-chamado-new, .aluno-spectator #aluno-chamado-form { display: none !important; }
+
+/* Endereço do aluno na Irlanda (Portal do Aluno) */
+.aluno-ie-intro { font-size: 12.5px; color: var(--text-muted); margin: 0 0 14px; }
+.aluno-ie-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.aluno-ie-form[hidden], .aluno-ie-saved[hidden] { display: none; }
+.aluno-ie-form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.aluno-ie-form input[type="text"] { font-family: inherit; font-size: 13.5px; font-weight: 400; color: var(--text); background: var(--content-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; width: 100%; }
+.aluno-ie-form .aluno-ie-wide { grid-column: 1 / -1; }
+.aluno-ie-hint { margin: -4px 0 0; font-size: 12px; color: var(--text-muted); }
+.aluno-ie-form .aluno-chamado-actions { margin-top: 2px; }
+.aluno-ie-saved { border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.aluno-ie-address { font-style: normal; font-size: 14px; font-weight: 700; line-height: 1.6; overflow-wrap: anywhere; }
+.aluno-ie-saved-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.aluno-ie-updated { font-size: 12px; color: var(--text-muted); }
+@media (max-width: 640px) { .aluno-ie-form { grid-template-columns: 1fr; } }
+.aluno-spectator #aluno-ie-form, .aluno-spectator #aluno-ie-edit { display: none !important; }
 /* conversas: pills da equipe */
 .mi-pill-aluno { background: var(--warn-bg); color: var(--warn); }
 .mi-add { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--content-bg); }

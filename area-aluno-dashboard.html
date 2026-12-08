@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Portal do Aluno — Peregrinos Intercâmbio</title>
-<link rel="stylesheet" href="style.css?v=1795950006">
+<link rel="stylesheet" href="style.css?v=1796726406">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 </head>
 <body>
@@ -167,6 +167,49 @@
               </div>
             </div>
 
+            <!-- endereço na Irlanda: o aluno informa onde vai morar quando chegar; a equipe vê na ficha dele.
+                 O formulário NÃO usa a classe aluno-msg-form: o envio de mensagens se liga ao primeiro .aluno-msg-form da página -->
+            <div class="panel" id="aluno-ie-panel" style="margin-bottom:18px;" hidden>
+              <div class="panel-header">
+                <h2 data-i18n="aluno.ieTitle">Meu endereço na Irlanda</h2>
+                <span class="aluno-doc-status pending" id="aluno-ie-status" data-i18n="aluno.pending" hidden>Pendente</span>
+              </div>
+              <div style="padding:0 20px 20px;">
+                <p class="aluno-ie-intro" data-i18n="aluno.ieIntro">Quando você chegar à Irlanda, informe aqui o endereço onde vai morar. Se mudar de casa, é só atualizar. Sua consultora e a equipe da Peregrinos conseguem ver.</p>
+
+                <div class="aluno-ie-saved" id="aluno-ie-saved" hidden>
+                  <address class="aluno-ie-address" id="aluno-ie-address"></address>
+                  <div class="aluno-ie-saved-foot">
+                    <span class="aluno-ie-updated" id="aluno-ie-updated"></span>
+                    <button type="button" class="btn btn-ghost btn-sm" id="aluno-ie-edit" data-i18n="aluno.ieEdit">Editar endereço</button>
+                  </div>
+                </div>
+
+                <form class="aluno-ie-form" id="aluno-ie-form" hidden>
+                  <label class="aluno-ie-wide"><span data-i18n="aluno.ieLine1">Endereço (rua e número)</span>
+                    <input type="text" id="aluno-ie-line1" maxlength="200" autocomplete="off" required data-i18n-placeholder="aluno.ieLine1Ph" placeholder="Ex.: 12 Parnell Street">
+                  </label>
+                  <label class="aluno-ie-wide"><span data-i18n="aluno.ieLine2">Complemento (opcional)</span>
+                    <input type="text" id="aluno-ie-line2" maxlength="200" autocomplete="off" data-i18n-placeholder="aluno.ieLine2Ph" placeholder="Ex.: Apt 4">
+                  </label>
+                  <label><span data-i18n="aluno.ieCity">Cidade</span>
+                    <input type="text" id="aluno-ie-city" maxlength="100" autocomplete="off" required data-i18n-placeholder="aluno.ieCityPh" placeholder="Ex.: Dublin">
+                  </label>
+                  <label><span data-i18n="aluno.ieCounty">Condado (opcional)</span>
+                    <input type="text" id="aluno-ie-county" maxlength="60" autocomplete="off" data-i18n-placeholder="aluno.ieCountyPh" placeholder="Ex.: Dublin">
+                  </label>
+                  <label><span data-i18n="aluno.ieEircode">Eircode (opcional)</span>
+                    <input type="text" id="aluno-ie-eircode" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" data-i18n-placeholder="aluno.ieEircodePh" placeholder="Ex.: D02 X285">
+                  </label>
+                  <p class="aluno-ie-hint aluno-ie-wide" data-i18n="aluno.ieEircodeHint">O Eircode é o código postal da Irlanda, com 7 caracteres. Se ainda não souber, deixe em branco e complete depois.</p>
+                  <div class="aluno-chamado-actions aluno-ie-wide">
+                    <button type="button" class="btn btn-ghost btn-sm" id="aluno-ie-cancel" hidden data-i18n="aluno.ieCancel">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="aluno-ie-save" data-i18n="aluno.ieSave">Salvar endereço</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
             <!-- mensagem para o time -->
             <div class="panel">
               <div class="panel-header"><h2 data-i18n="aluno.talkToTeam">Fale com nosso time</h2></div>
@@ -287,7 +330,7 @@
         <button type="submit" class="btn btn-primary" id="aluno-proof-send" data-i18n="aluno.proofSend">Enviar comprovante</button></div>
     </form></div></div>
   <script src="config.js"></script>
-  <script src="i18n.js?v=1795872477"></script>
+  <script src="i18n.js?v=1796726406"></script>
   <!-- player grande: ocupa a parte interna do portal (ao lado do menu) -->
   <div class="aluno-player" id="aluno-player" hidden role="dialog" aria-modal="true" aria-label="Vídeo">
     <div class="aluno-player-bar">
@@ -303,7 +346,7 @@
     </div>
   </div>
 
-  <script src="area-aluno-dashboard.js?v=1794650629"></script>
+  <script src="area-aluno-dashboard.js?v=1796726406"></script>
   
   <div class="aluno-toast" id="aluno-toast" role="status" aria-live="polite"></div>
 </body>
