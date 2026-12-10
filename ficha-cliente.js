@@ -867,11 +867,17 @@ async function fxCheckAlerts() {
 }
 
 async function fxCheckFollowups() {
+  /* "Ver como…" (só ADM) é só para olhar e não grava nada: os avisos da pessoa vista não pulam na tela de quem está olhando */
+  if (typeof viewAs !== "undefined" && viewAs.active) return false;
   const { data, error } = await supabase.from("lead_followups").select("*").eq("done", false)
     .lte("due_at", new Date(Date.now() + 26 * 3600 * 1000).toISOString()).order("due_at");
   if (error || !data) return false;
   const now = Date.now();
-  const mine = data.filter(f => f.consultor_id === session.id || f.created_by === session.id);
+  /* o popup é de quem cuida do follow-up: o consultor dono do lead (consultor_id). Quem só marcou o follow-up (created_by:
+     ADM/Gerente marcando no card ou na ficha de outro consultor) não recebe o aviso; o criador só recebe quando o follow-up
+     não tem dono. A linha é uma só: se o aviso aparecesse para duas pessoas, o "Concluir" ou "Adiar" de uma apagaria o
+     lembrete da outra. */
+  const mine = data.filter(f => (f.consultor_id || f.created_by) === session.id);
   const due = mine.find(f => {
     const trigger = new Date(f.due_at).getTime() - (f.remind_minutes || 0) * 60000;
     const snooze = f.snoozed_until ? new Date(f.snoozed_until).getTime() : 0;
