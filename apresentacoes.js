@@ -1,6 +1,6 @@
 /* ============================================================
    APRESENTAÇÕES (menu MKT › Apresentações)
-   Biblioteca de apresentações em PDF, para reuniões internas e como material de apoio nas reuniões com leads.
+   Biblioteca de apresentações em PDF ou PowerPoint, para reuniões internas e como material de apoio nas reuniões com leads.
    • Cada apresentação = 1 PDF + 1 capa (JPG gerada aqui, na hora do envio) no bucket privado "apresentacoes"
      (pasta = id da apresentação). Tabela public.presentations (migração 166).
    • VER, APRESENTAR e BAIXAR: ADM, Gerente, MKT, Consultor e Sócio. Categoria "Gestão e financeiro": ADM, Gerente, Sócio, Financeiro
@@ -14,6 +14,9 @@
      migração 169). ADM, Gerente, Sócios e quem enviou veem "Quem já leu" (RPC get_leituras_apresentacao). Em "Ver como" nada é gravado.
    • Link direto: ?apresentacao=<id> abre a apresentação em tela cheia depois do login (script.js: linkDiretoAbrir → aprAbrirPorId).
      O botão "🔗 Link" do cartão copia esse endereço; quem não enxerga a apresentação recebe um aviso, não o arquivo.
+   • PowerPoint (.pptx): só o ADM envia e edita. O CRM abre o arquivo no navegador (pptx.js: desenha os slides em HTML/SVG, sem
+     enviar nada a terceiros além do JSZip e das fontes pelo jsDelivr). Edição de textos, imagens e slides: apresentacoes-editor.js.
+     Banco: migração 170 (file_kind, versions). Quem não é ADM só apresenta e baixa.
    Depende de script.js e auth.js: session, supabase, escapeHtml, agendaToast, isSocioSession, crmCopiarLink, viewAs.
    ============================================================ */
 
@@ -22,6 +25,14 @@ const APR_MAX_BYTES = 50 * 1024 * 1024;
 const APR_PDFJS_VERSION = "3.11.174";
 const APR_PDFJS_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${APR_PDFJS_VERSION}`;
 const APR_PDFJS_SRI = "sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e";
+const APR_KEEP_VERSIONS = 5;   /* versões antigas de um PowerPoint que ficam guardadas (só o ADM abre) */
+const APR_EDITOR = false;   /* liga o botão "✎ Slides" (apresentacoes-editor.js) */
+const APR_MIME_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const APR_JSZIP_URL = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+const APR_JSZIP_SRI = "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG";
+/* pptx.js e apresentacoes-editor.js saem da mesma pasta e herdam o ?v= deste arquivo (uma troca de versão no index.html vale para os três) */
+const APR_SELF_V = (() => { try { const m = /[?&]v=([\w.-]+)/.exec(document.currentScript.src); return m ? m[1] : ""; } catch (e) { return ""; } })();
+const aprAsset = name => `${name}${APR_SELF_V ? `?v=${APR_SELF_V}` : ""}`;
 const APR_PDF_OPTS = { cMapUrl: `${APR_PDFJS_BASE}/cmaps/`, cMapPacked: true, standardFontDataUrl: `${APR_PDFJS_BASE}/standard_fonts/` };
 const APR_CATS = {
   leads: { label: "Para leads", badge: "badge-cold", hint: "Material de apoio para reuniões com leads" },
@@ -35,7 +46,7 @@ const apr = {
   /* confirmação de leitura: as da própria pessoa ("<id>:<versão>" → data) e a lista aberta em "Quem já leu" */
   mine: new Map(), confirming: false, reads: null,
   /* apresentador */
-  deck: null, opener: null, pdf: null, page: 1, total: 0, renderedPage: 0, seq: 0, cache: new Map(), openToken: 0, idleTimer: null, thumbs: null, io: null, hintTimer: null, renderTask: null,
+  deck: null, px: null, pickedMeta: null, pickSeq: 0, pickBusy: false, opener: null, pdf: null, page: 1, total: 0, renderedPage: 0, seq: 0, cache: new Map(), openToken: 0, idleTimer: null, thumbs: null, io: null, hintTimer: null, renderTask: null,
 };
 const $apr = id => document.getElementById(id);
 const aprEsc = s => (typeof escapeHtml === "function" ? escapeHtml(s == null ? "" : String(s)) : String(s == null ? "" : s));
@@ -54,7 +65,15 @@ const aprIsSocio = () => typeof isSocioSession === "function" && isSocioSession(
 const aprCanSeeGestao = () => ["ADM", "Gerente", "Financeiro"].includes(aprRole()) || aprIsSocio();
 /* "Para leads" e "Reunião interna": o Financeiro não vê (só a categoria de gestão) */
 const aprCanSeeOthers = () => ["ADM", "Gerente", "MKT", "Consultor"].includes(aprRole()) || aprIsSocio();
-const aprCanDelete = p => aprCanManage() && (aprRole() === "ADM" || (!!session && p.created_by === session.id));
+const aprIsAdm = () => aprRole() === "ADM";
+const aprIsPptx = p => !!p && p.file_kind === "pptx";
+const aprVersions = p => (p && Array.isArray(p.versions) ? p.versions.filter(v => v && typeof v.path === "string") : []);
+/* o carimbo (data/hora do envio) está no nome do arquivo: ${id}/${Date.now()}-nome */
+const aprStampOf = (path, fallback) => { const m = /^[^/]+\/(\d{13})-/.exec(path || ""); return m ? new Date(Number(m[1])).toISOString() : fallback; };
+/* PowerPoint: só o ADM mexe (enviar, trocar o arquivo, editar os dados e os slides); PDF segue com ADM, Gerente e MKT (as regras do banco: migração 170) */
+const aprCanEditItem = p => aprIsAdm() || (aprCanManage() && !aprIsPptx(p));
+const aprKindOf = f => (/\.pptx$/i.test(f.name) || f.type === APR_MIME_PPTX ? "pptx" : "pdf");
+const aprCanDelete = p => aprCanManage() && (aprRole() === "ADM" || (!!session && p.created_by === session.id && !aprIsPptx(p)));
 /* o banco já só devolve o que a pessoa pode ver; este filtro repete a regra para o "Ver como" do ADM (que lê como ADM) e esconde
    o que ninguém além de quem gerencia consegue usar: envio que não terminou (sem arquivo) */
 const aprVisible = p => (!!p.file_path || aprCanManage())
@@ -90,6 +109,35 @@ function aprLoadPdfJs() {
   });
   return aprPdfJsPromise;
 }
+function aprLoadScript(src, extra) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src; if (extra) Object.assign(s, extra);
+    s.onload = () => resolve();
+    s.onerror = () => { s.remove(); reject(new Error("script-indisponivel")); };
+    document.head.appendChild(s);
+  });
+}
+let aprPptxPromise = null;
+/* JSZip (com SRI) + pptx.js, só quando alguém abre ou envia um PowerPoint */
+function aprLoadPptx() {
+  if (window.PPTX && window.JSZip) return Promise.resolve(window.PPTX);
+  if (aprPptxPromise) return aprPptxPromise;
+  aprPptxPromise = (async () => {
+    if (!window.JSZip) await aprLoadScript(APR_JSZIP_URL, { integrity: APR_JSZIP_SRI, crossOrigin: "anonymous" });
+    if (!window.PPTX) await aprLoadScript(aprAsset("pptx.js"));
+    if (!window.PPTX || !window.JSZip) throw new Error("pptx-indisponivel");
+    return window.PPTX;
+  })().catch(e => { aprPptxPromise = null; throw Object.assign(new Error("pptx-indisponivel"), { cause: e }); });
+  return aprPptxPromise;
+}
+const aprPptxError = e => {
+  const c = e && e.code, m = e && e.message;
+  if (m === "pptx-indisponivel") return "Não consegui carregar o leitor de PowerPoint (precisa de internet). Confira a conexão e tente de novo.";
+  if (c === "legacy") return "Este arquivo é um .ppt antigo ou está protegido por senha. No PowerPoint, use Arquivo › Salvar como › Apresentação do PowerPoint (.pptx), sem senha.";
+  if (["zip", "notpptx", "xml", "noslides", "toobig"].includes(c)) return c === "toobig" ? "Este arquivo é grande demais depois de aberto. Reduza as imagens e salve de novo." : "Não consegui ler este arquivo como PowerPoint (.pptx). Abra no PowerPoint e salve de novo como .pptx.";
+  return "Não consegui abrir este arquivo do PowerPoint. Salve de novo como .pptx e tente outra vez.";
+};
 const aprPdfError = e => {
   const n = e && e.name;
   if (n === "PasswordException") return "Este PDF tem senha. Exporte de novo sem senha e tente outra vez.";
@@ -133,7 +181,7 @@ function aprEnsureShell() {
   root.innerHTML = `
     <div class="panel">
       <div class="panel-header"><h2>Apresentações</h2><div class="apr-head-actions"><button type="button" class="btn btn-primary btn-sm" id="apr-new" hidden>+ Nova apresentação</button></div></div>
-      <p class="q-card-sub">Apresentações em PDF para as reuniões do time e como material de apoio nas reuniões com leads. Clique na capa (ou em Apresentar) para abrir em tela cheia.</p>
+      <p class="q-card-sub">Apresentações em PDF ou PowerPoint para as reuniões do time e como material de apoio nas reuniões com leads. Clique na capa (ou em Apresentar) para abrir em tela cheia.</p>
       <div class="apr-tools">
         <div class="apr-chips" id="apr-chips"></div>
         <input type="search" id="apr-search" class="apr-search" placeholder="Buscar apresentação..." autocomplete="off">
@@ -148,6 +196,7 @@ function aprEnsureShell() {
     const play = t.closest("[data-apr-play]"); if (play) { aprPlay(play.dataset.aprPlay); return; }
     const dl = t.closest("[data-apr-dl]"); if (dl) { const p = apr.list.find(x => x.id === dl.dataset.aprDl); if (p) aprDownload(p); return; }
     const ed = t.closest("[data-apr-edit]"); if (ed) { aprOpenModal(ed.dataset.aprEdit); return; }
+    const ed2 = t.closest("[data-apr-editor]"); if (ed2) { aprOpenEditor(ed2.dataset.aprEditor); return; }
     const lk = t.closest("[data-apr-link]"); if (lk) { aprCopyLink(lk.dataset.aprLink); return; }
     const rd = t.closest("[data-apr-reads]"); if (rd) { aprOpenReads(rd.dataset.aprReads); return; }
   });
@@ -186,13 +235,14 @@ function aprCard(p) {
       <div class="apr-body">
         <div class="apr-title">${aprEsc(p.titulo)}</div>
         ${p.descricao ? `<div class="apr-desc">${aprEsc(p.descricao)}</div>` : ""}
-        <div class="apr-meta"><span class="badge ${cat.badge}">${p.categoria === "gestao" ? "🔒 " : ""}${cat.label}</span>${ready ? "" : ` <span class="badge badge-danger">Envio incompleto</span>`}${leitura}<small>${who}${aprDate(p.updated_at)}</small></div>
+        <div class="apr-meta"><span class="badge ${cat.badge}">${p.categoria === "gestao" ? "🔒 " : ""}${cat.label}</span>${aprIsPptx(p) ? ` <span class="badge badge-neutral" title="Arquivo do PowerPoint">PPTX</span>` : ""}${ready ? "" : ` <span class="badge badge-danger">Envio incompleto</span>`}${leitura}<small>${who}${aprDate(p.updated_at)}</small></div>
       </div>
       <div class="apr-actions">
-        ${ready ? `<button type="button" class="btn btn-primary btn-sm" data-apr-play="${aprEsc(p.id)}">▶ Apresentar</button><button type="button" class="btn btn-ghost btn-sm" data-apr-dl="${aprEsc(p.id)}" title="Baixar o PDF">⬇ PDF</button>` : ""}
+        ${ready ? `<button type="button" class="btn btn-primary btn-sm" data-apr-play="${aprEsc(p.id)}">▶ Apresentar</button><button type="button" class="btn btn-ghost btn-sm" data-apr-dl="${aprEsc(p.id)}" title="${aprIsPptx(p) ? "Baixar o arquivo do PowerPoint" : "Baixar o PDF"}">${aprIsPptx(p) ? "⬇ PPTX" : "⬇ PDF"}</button>` : ""}
         ${ready && aprCanShare() ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-link="${aprEsc(p.id)}" title="Copiar o link para o time abrir (precisa entrar no CRM)">🔗 Link</button>` : ""}
         ${ready && p.pedir_leitura && aprCanSeeReads(p) ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-reads="${aprEsc(p.id)}" title="Ver quem já confirmou a leitura">Quem já leu</button>` : ""}
-        ${aprCanManage() ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-edit="${aprEsc(p.id)}">${ready ? "Editar" : "Concluir ou excluir"}</button>` : ""}
+        ${APR_EDITOR && ready && aprIsPptx(p) && aprIsAdm() ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-editor="${aprEsc(p.id)}" title="Editar textos, imagens e slides aqui no CRM">✎ Slides</button>` : ""}
+        ${aprCanEditItem(p) ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-edit="${aprEsc(p.id)}">${ready ? "Editar" : "Concluir ou excluir"}</button>` : ""}
       </div>
     </article>`;
 }
@@ -214,7 +264,7 @@ function aprRenderList() {
   if (!list.length) {
     empty.innerHTML = mine.length
       ? "Nenhuma apresentação encontrada com esse filtro."
-      : (aprCanManage() ? `Nenhuma apresentação ainda. <button type="button" class="btn btn-primary btn-sm" id="apr-empty-new">Enviar a primeira (PDF)</button>`
+      : (aprCanManage() ? `Nenhuma apresentação ainda. <button type="button" class="btn btn-primary btn-sm" id="apr-empty-new">Enviar a primeira${aprIsAdm() ? "" : " (PDF)"}</button>`
         : "Nenhuma apresentação disponível ainda. O time de marketing publica as apresentações por aqui.");
   }
 }
@@ -223,7 +273,7 @@ async function aprDownload(p) {
   const { data, error } = await supabase.storage.from(APR_BUCKET).createSignedUrl(p.file_path, 300, { download: p.file_name || true });
   if (error || !data) { console.error("Erro ao gerar download:", error); aprToast("Não consegui gerar o download."); return; }
   const a = document.createElement("a");
-  a.href = data.signedUrl; a.download = p.file_name || "apresentacao.pdf"; a.rel = "noopener";
+  a.href = data.signedUrl; a.download = p.file_name || (aprIsPptx(p) ? "apresentacao.pptx" : "apresentacao.pdf"); a.rel = "noopener";
   document.body.appendChild(a); a.click(); a.remove();
 }
 
@@ -353,7 +403,7 @@ function aprEnsureStage() {
   const wrap = document.createElement("div");
   wrap.innerHTML = `
   <div class="apr-stage" id="apr-stage" hidden role="dialog" aria-modal="true" aria-label="Apresentação">
-    <div class="apr-canvas-wrap" id="apr-canvas-wrap"><canvas id="apr-canvas"></canvas></div>
+    <div class="apr-canvas-wrap" id="apr-canvas-wrap"><canvas id="apr-canvas"></canvas><div class="apr-px-host" id="apr-px-host" hidden></div></div>
     <div class="apr-status" id="apr-status" hidden></div>
     <div class="apr-topbar"><span class="apr-stage-title" id="apr-stage-title"></span><button type="button" class="apr-btn" id="apr-close" title="Sair (Esc)" aria-label="Sair da apresentação">✕</button></div>
     <button type="button" class="apr-nav apr-prev" id="apr-prev" title="Slide anterior (←)" aria-label="Slide anterior">‹</button>
@@ -441,8 +491,10 @@ async function aprPlay(id) {
   const stage = $apr("apr-stage");
   if (!stage.hidden) return;   /* já tem uma apresentação aberta */
   const my = ++apr.openToken;
-  apr.deck = p; apr.pdf = null; apr.page = 1; apr.renderedPage = 0; apr.total = Math.max(1, p.page_count || 1); apr.cache.clear(); apr.thumbs = null;
+  apr.deck = p; apr.pdf = null; apr.px = null; apr.page = 1; apr.renderedPage = 0; apr.total = Math.max(1, p.page_count || 1); apr.cache.clear(); apr.thumbs = null;
   $apr("apr-stage-title").textContent = p.titulo;
+  { const lbl = aprIsPptx(p) ? "Baixar o PowerPoint (.pptx)" : "Baixar o PDF", b = $apr("apr-dl-btn"); b.title = lbl; b.setAttribute("aria-label", lbl); }
+  { const host = $apr("apr-px-host"); host.hidden = true; host.replaceChildren(); const c = $apr("apr-canvas"); c.style.display = ""; }
   $apr("apr-grid-panel").hidden = true; $apr("apr-grid-panel").innerHTML = "";
   const cv = $apr("apr-canvas"); cv.width = cv.height = 0; cv.style.width = cv.style.height = "0px";
   aprUpdateCounter();
@@ -457,6 +509,7 @@ async function aprPlay(id) {
   $apr("apr-hint").classList.add("show");
   apr.hintTimer = setTimeout(() => $apr("apr-hint").classList.remove("show"), 4500);
   try {
+    if (aprIsPptx(p)) { await aprPxOpen(p, my); return; }
     const lib = await aprLoadPdfJs();
     const { data: blob, error } = await supabase.storage.from(APR_BUCKET).download(p.file_path);
     if (error || !blob) throw new Error("download");
@@ -470,7 +523,7 @@ async function aprPlay(id) {
     await aprRenderMain();
   } catch (e) {
     console.error("Erro ao abrir apresentação:", e);
-    if (my === apr.openToken) aprSetStatus(e && e.message === "download" ? "Não consegui baixar o arquivo desta apresentação. Confira a conexão e tente de novo." : aprPdfError(e), true);
+    if (my === apr.openToken) aprSetStatus(e && e.message === "download" ? "Não consegui baixar o arquivo desta apresentação. Confira a conexão e tente de novo." : aprIsPptx(p) ? aprPptxError(e) : aprPdfError(e), true);
   }
 }
 
@@ -487,6 +540,8 @@ function aprClose() {
   if (apr.renderTask) { try { apr.renderTask.cancel(); } catch (e) { /* nada a cancelar */ } apr.renderTask = null; }
   if (apr.pdf) { try { apr.pdf.destroy(); } catch (e) { /* já liberado */ } }
   apr.pdf = null; apr.deck = null; apr.cache.clear(); apr.thumbs = null;
+  if (apr.px) { try { apr.px.dk.dispose(); } catch (e) { /* já liberado */ } apr.px = null; }
+  { const host = $apr("apr-px-host"); if (host) { host.replaceChildren(); host.hidden = true; } const c = $apr("apr-canvas"); if (c) c.style.display = ""; }
   const ack = $apr("apr-ack"); if (ack) { ack.classList.remove("done"); ack.textContent = "✓ Li e concordo"; ack.disabled = false; }
   aprUpdateAck();
   $apr("apr-grid-panel").innerHTML = "";
@@ -503,7 +558,7 @@ function aprUpdateCounter() {
   aprUpdateAck();
 }
 function aprGo(n) {
-  if (!apr.pdf) return;
+  if (!apr.pdf && !apr.px) return;
   n = Math.max(1, Math.min(apr.total, Math.round(Number(n) || 1)));
   aprPoke();
   if (n === apr.page) return;
@@ -524,7 +579,53 @@ async function aprRenderOffscreen(n, availW, availH) {
   const task = page.render({ canvasContext: off.getContext("2d"), viewport: vp });
   return { off, task, cssW: Math.floor(vp.width / dpr), cssH: Math.floor(vp.height / dpr) };
 }
+/* ---- PowerPoint: o slide é um elemento HTML no tamanho natural, escalado para caber na janela ---- */
+async function aprPxOpen(p, my) {
+  const PX = await aprLoadPptx();
+  const { data: blob, error } = await supabase.storage.from(APR_BUCKET).download(p.file_path);
+  if (error || !blob) throw new Error("download");
+  if (my !== apr.openToken) return;
+  const dk = await PX.Deck.open(blob);
+  if (my !== apr.openToken) { dk.dispose(); return; }
+  try { await dk.loadFonts(); } catch (e) { /* sem a fonte da apresentação o navegador usa uma parecida */ }
+  if (my !== apr.openToken) { dk.dispose(); return; }
+  apr.px = { dk, cache: new Map() };
+  apr.total = dk.count;
+  aprSetStatus("");
+  aprUpdateCounter();
+  await aprRenderMain();
+}
+async function aprPxRenderMain() {
+  const px = apr.px; if (!px) return;
+  const seq = ++apr.seq, n = apr.page;
+  const wrap = $apr("apr-canvas-wrap"), host = $apr("apr-px-host"), cv = $apr("apr-canvas");
+  const availW = Math.max(100, wrap.clientWidth - 32), availH = Math.max(100, wrap.clientHeight - 32);
+  const { w, h } = px.dk.size, sc = Math.min(availW / w, availH / h);
+  const get = async i => {
+    let el = px.cache.get(i);
+    if (!el) { el = await px.dk.render(i - 1); px.cache.set(i, el); if (px.cache.size > 6) px.cache.delete(px.cache.keys().next().value); }
+    return el;
+  };
+  try {
+    const el = await get(n);
+    if (seq !== apr.seq || apr.px !== px) return;
+    cv.style.display = "none"; host.hidden = false;
+    host.style.width = `${Math.floor(w * sc)}px`; host.style.height = `${Math.floor(h * sc)}px`;
+    el.style.transformOrigin = "0 0"; el.style.transform = `scale(${sc})`;
+    host.replaceChildren(el);
+    apr.renderedPage = n;
+    for (const m of [n + 1, n - 1]) {   /* a página vizinha fica pronta, para a troca ser instantânea */
+      if (m < 1 || m > apr.total || px.cache.has(m)) continue;
+      if (seq !== apr.seq || apr.px !== px) return;
+      try { await get(m); } catch (e) { /* pré-carregar é só um bônus */ }
+    }
+  } catch (e) {
+    console.error("Erro ao desenhar o slide:", e);
+    if (seq === apr.seq) aprSetStatus("Não consegui desenhar este slide.", true);
+  }
+}
 async function aprRenderMain() {
+  if (apr.px) return aprPxRenderMain();
   if (!apr.pdf) return;
   const seq = ++apr.seq;
   const n = apr.page, pdf = apr.pdf;
@@ -573,19 +674,28 @@ async function aprRenderMain() {
 async function aprToggleGrid(force) {
   const panel = $apr("apr-grid-panel");
   const open = typeof force === "boolean" ? force : panel.hidden;
-  if (!apr.pdf) return;
+  if (!apr.pdf && !apr.px) return;
   if (!open) { panel.hidden = true; $apr("apr-grid-btn").classList.remove("on"); aprPoke(); return; }
   panel.hidden = false; $apr("apr-grid-btn").classList.add("on");
   $apr("apr-stage").classList.remove("idle");
   if (!apr.thumbs) {
     apr.thumbs = true;
-    panel.innerHTML = Array.from({ length: apr.total }, (_, i) => `<button type="button" class="apr-th" data-n="${i + 1}" aria-label="Slide ${i + 1}"><canvas></canvas><span>${i + 1}</span></button>`).join("");
-    const pdf = apr.pdf;
+    panel.innerHTML = Array.from({ length: apr.total }, (_, i) => `<button type="button" class="apr-th" data-n="${i + 1}" aria-label="Slide ${i + 1}">${apr.px ? `<div class="apr-th-px"></div>` : `<canvas></canvas>`}<span>${i + 1}</span></button>`).join("");
+    const pdf = apr.pdf, px = apr.px;
     const io = new IntersectionObserver(entries => {
       entries.forEach(async en => {
         if (!en.isIntersecting) return;
         const b = en.target; io.unobserve(b);
         try {
+          if (px) {
+            const holder = b.querySelector(".apr-th-px"), el = await px.dk.render(Number(b.dataset.n) - 1);
+            if (apr.px !== px) return;
+            const { w, h } = px.dk.size, sc = (holder.clientWidth || 200) / w;
+            holder.style.height = `${Math.round(h * sc)}px`;
+            el.style.transformOrigin = "0 0"; el.style.transform = `scale(${sc})`; el.style.pointerEvents = "none";
+            holder.replaceChildren(el);
+            return;
+          }
           const page = await pdf.getPage(Number(b.dataset.n));
           const vp1 = page.getViewport({ scale: 1 });
           const vp = page.getViewport({ scale: (240 / vp1.width) * Math.min(window.devicePixelRatio || 1, 2) });
@@ -654,7 +764,8 @@ function aprEnsureModal() {
           <button type="button" class="btn btn-ghost btn-sm" id="apr-f-pick">Escolher PDF</button>
         </div>
         <span class="apr-file-status" id="apr-f-status"></span>
-        <span class="apr-file-tip">No Google Slides, PowerPoint ou Canva: Arquivo › Baixar › PDF. Até 50 MB. A capa e o número de slides saem do próprio PDF.</span>
+        <span class="apr-file-notes" id="apr-f-notes" hidden></span>
+        <span class="apr-file-tip" id="apr-f-tip">No Google Slides, PowerPoint ou Canva: Arquivo › Baixar › PDF. Até 50 MB. A capa e o número de slides saem do próprio PDF.</span>
       </div>
       <p class="apr-error" id="apr-f-error" hidden></p>
       <div class="modal-actions">
@@ -673,15 +784,22 @@ function aprEnsureModal() {
     const f = e.target.files[0];
     e.target.value = "";
     if (!f) return;
-    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
-    if (!isPdf) { aprFormError("Escolha um arquivo PDF."); return; }
+    const kind = aprKindOf(f), isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    if (kind === "pptx" && !aprIsAdm()) { aprFormError("Só o ADM envia arquivos do PowerPoint. Exporte como PDF (Arquivo › Baixar › PDF) ou peça ao ADM."); return; }
+    if (kind !== "pptx" && !isPdf) {
+      aprFormError(!aprIsAdm() ? "Escolha um arquivo PDF."
+        : /\.(ppt|pps|ppsx|pot|potx)$/i.test(f.name) ? "Este formato do PowerPoint não é aceito. Salve como .pptx (Arquivo › Salvar como › Apresentação do PowerPoint) ou exporte como PDF."
+        : "Escolha um arquivo PDF ou PowerPoint (.pptx).");
+      return;
+    }
     if (!(f.size > 0)) { aprFormError("O arquivo está vazio."); return; }
-    if (f.size > APR_MAX_BYTES) { aprFormError("O arquivo passa de 50 MB. Exporte o PDF com imagens mais leves."); return; }
+    if (f.size > APR_MAX_BYTES) { aprFormError(kind === "pptx" ? "O arquivo passa de 50 MB. No PowerPoint, use Formato da Imagem › Compactar Imagens e salve de novo." : "O arquivo passa de 50 MB. Exporte o PDF com imagens mais leves."); return; }
     aprFormError("");
-    apr.picked = f;
-    if (!$apr("apr-f-titulo").value.trim()) $apr("apr-f-titulo").value = f.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 120);
+    apr.picked = f; apr.pickedMeta = null; apr.pickSeq++;
+    if (!$apr("apr-f-titulo").value.trim()) $apr("apr-f-titulo").value = f.name.replace(/\.(pdf|pptx)$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 120);
     aprShowPicked();
     aprSyncReread();
+    if (kind === "pptx") aprPickInspect(f);
   });
   $apr("apr-f-pedir").addEventListener("change", aprSyncReread);
   $apr("apr-form").addEventListener("submit", e => { e.preventDefault(); aprSave(); });
@@ -696,18 +814,46 @@ function aprSyncReread() {
 function aprShowPicked() {
   const found = apr.editing ? apr.list.find(x => x.id === apr.editing) : null;
   const cur = found && found.file_path ? found : null;   /* envio incompleto não tem arquivo atual */
-  const f = apr.picked;
-  $apr("apr-f-status").textContent = f ? `${f.name} (${aprSize(f.size)}) — será enviado ao salvar`
-    : cur ? `Arquivo atual: ${cur.file_name || "apresentação.pdf"} (${aprSize(cur.file_size || 0)}${cur.page_count ? `, ${cur.page_count} slides` : ""}). Escolha outro PDF só se quiser trocar.`
+  const f = apr.picked, m = apr.pickedMeta, adm = aprIsAdm();
+  const pages = m && m.pages ? `, ${m.pages} slide${m.pages === 1 ? "" : "s"}` : "";
+  $apr("apr-f-status").textContent = f ? `${f.name} (${aprSize(f.size)}${pages}) — será enviado ao salvar`
+    : cur ? `Arquivo atual: ${cur.file_name || (aprIsPptx(cur) ? "apresentação.pptx" : "apresentação.pdf")} (${aprSize(cur.file_size || 0)}${cur.page_count ? `, ${cur.page_count} slides` : ""}). Escolha outro ${adm ? "arquivo" : "PDF"} só se quiser trocar.`
     : "Nenhum arquivo escolhido.";
-  $apr("apr-f-pick").textContent = f || cur ? "Trocar PDF" : "Escolher PDF";
+  const notes = $apr("apr-f-notes"), list = f && m && m.notes ? m.notes : [];
+  notes.hidden = !list.length; notes.textContent = list.length ? `Atenção: ${list.join("; ")}.` : "";
+  $apr("apr-f-pick").textContent = `${f || cur ? "Trocar" : "Escolher"} ${adm ? "arquivo" : "PDF"}`;
+}
+/* PowerPoint: lê o arquivo assim que é escolhido (confere se abre, conta os slides, gera a capa e avisa o que não aparece igual) */
+async function aprPickInspect(f) {
+  const seq = ++apr.pickSeq, btn = $apr("apr-f-save");
+  apr.pickBusy = true; btn.disabled = true;
+  $apr("apr-f-status").textContent = `${f.name} (${aprSize(f.size)}) — lendo o PowerPoint...`;
+  try {
+    const meta = await aprInspectPptx(f, $apr("apr-f-titulo").value.trim() || f.name);
+    if (seq !== apr.pickSeq || apr.picked !== f) return;
+    apr.pickedMeta = meta;
+  } catch (e) {
+    if (seq !== apr.pickSeq || apr.picked !== f) return;
+    console.error("Erro ao ler o PowerPoint:", e);
+    apr.picked = null; apr.pickedMeta = null;
+    aprFormError(aprPptxError(e));
+  } finally {
+    if (seq === apr.pickSeq) { apr.pickBusy = false; btn.disabled = false; aprShowPicked(); aprSyncReread(); }
+  }
 }
 function aprOpenModal(id) {
   if (!aprCanManage()) return;
   aprEnsureModal();
   const p = id ? apr.list.find(x => x.id === id) : null;
   if (id && !p) return;
-  apr.editing = p ? p.id : null; apr.picked = null;
+  if (p && !aprCanEditItem(p)) { aprToast("Só o ADM edita apresentações em PowerPoint."); return; }
+  apr.editing = p ? p.id : null; apr.picked = null; apr.pickedMeta = null; apr.pickSeq++; apr.pickBusy = false;
+  { const adm = aprIsAdm();
+    $apr("apr-f-file").accept = adm ? `application/pdf,.pdf,.pptx,${APR_MIME_PPTX}` : "application/pdf,.pdf";
+    $apr("apr-f-file-title").textContent = adm ? "Arquivo (PDF ou PowerPoint)" : "Arquivo PDF";
+    $apr("apr-f-tip").textContent = adm
+      ? "PDF (Google Slides, PowerPoint ou Canva: Arquivo › Baixar › PDF) ou PowerPoint (.pptx), até 50 MB. No .pptx você edita textos, imagens e slides aqui no CRM; gráficos, animações e transições não aparecem. A capa e o número de slides saem do próprio arquivo."
+      : "No Google Slides, PowerPoint ou Canva: Arquivo › Baixar › PDF. Até 50 MB. A capa e o número de slides saem do próprio PDF."; }
   $apr("apr-modal-title").textContent = p ? "Editar apresentação" : "Nova apresentação";
   $apr("apr-f-titulo").value = p ? p.titulo : "";
   $apr("apr-f-desc").value = p ? p.descricao : "";
@@ -740,6 +886,70 @@ async function aprInspectPdf(file) {
     return { pages: pdf.numPages, cover };
   } finally { try { pdf.destroy(); } catch (e) { /* já liberado */ } }
 }
+/* o que o arquivo tem e a tela não desenha igual (avisa quem envia) */
+function aprPxNotes(feats) {
+  const by = {};
+  for (const f of feats) (by[f.kind] = by[f.kind] || new Set()).add(f.slide);
+  const where = k => { const a = [...by[k]].sort((x, y) => x - y); return `${a.length === 1 ? "slide" : "slides"} ${a.length > 6 ? `${a.slice(0, 6).join(", ")}…` : a.join(", ")}`; };
+  const out = [];
+  if (by.chart) out.push(`gráficos (${where("chart")}) aparecem como um quadro de aviso`);
+  if (by.diagram) out.push(`SmartArt (${where("diagram")}) pode ficar diferente`);
+  if (by.media) out.push(`vídeo e áudio (${where("media")}) não tocam`);
+  if (by.other) out.push(`objetos que o CRM não desenha (${where("other")})`);
+  if (by.animation) out.push("animações e transições são ignoradas");
+  return out;
+}
+/* só as regras .px-* (o slide é HTML; para virar imagem o CSS viaja dentro do SVG) */
+function aprPxCssText() {
+  let out = "";
+  for (const sh of document.styleSheets) {
+    let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+    for (const r of rules) if (r.cssText && /\.px-/.test(r.cssText)) out += `${r.cssText}\n`;
+  }
+  return out;
+}
+/* sem o desenho do slide (Safari não deixa ler o canvas): cartão com o título */
+function aprTitleCover(titulo, W, H) {
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = (getComputedStyle(document.documentElement).getPropertyValue("--primary-deep") || "").trim() || "#1f4670";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#fff"; ctx.font = "700 40px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const lines = []; let line = "";
+  for (const w of String(titulo || "").split(/\s+/).filter(Boolean)) {
+    const t = line ? `${line} ${w}` : w;
+    if (line && ctx.measureText(t).width > W - 80) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  const shown = lines.slice(0, 4), lh = 52, y0 = H / 2 - ((shown.length - 1) * lh) / 2;
+  shown.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
+  return new Promise(res => c.toBlob(res, "image/jpeg", 0.85));
+}
+/* capa = 1º slide: HTML → SVG (foreignObject) → canvas → JPG. As fontes da página não entram no SVG; para uma capa pequena a fonte parecida basta.
+   O SVG vai por URL "data:" (por "blob:" o Chrome marca o canvas como contaminado e o toBlob falha). */
+async function aprPxCover(dk, titulo) {
+  const { w, h } = dk.size, W = 640, H = Math.max(1, Math.round((W * h) / w));
+  try {
+    const el = await dk.render(0, { inline: true });
+    const xhtml = new XMLSerializer().serializeToString(el);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style><![CDATA[${aprPxCssText()}]]></style>${xhtml}</div></foreignObject></svg>`;
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("svg")); img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(img, 0, 0, W, H);
+    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.82));   /* canvas "sujo": toBlob lança erro */
+    if (blob && blob.size > 1500) return blob;
+  } catch (e) { console.warn("Capa do PowerPoint: usando o cartão com o título.", e); }
+  return aprTitleCover(titulo, W, H);
+}
+async function aprInspectPptx(file, titulo) {
+  const PX = await aprLoadPptx();
+  const dk = await PX.Deck.open(file);
+  try { return { pages: dk.count, cover: await aprPxCover(dk, titulo), notes: aprPxNotes(dk.features()) }; }
+  finally { dk.dispose(); }
+}
 async function aprRemoveFiles(paths) {
   const list = paths.filter(Boolean);
   if (!list.length) return { ok: true };
@@ -754,53 +964,70 @@ async function aprRemoveFiles(paths) {
 }
 
 async function aprSave() {
-  if (apr.saving) return;
+  if (apr.saving || apr.pickBusy) return;
   const titulo = $apr("apr-f-titulo").value.trim();
   const descricao = $apr("apr-f-desc").value.trim();
   const categoria = $apr("apr-f-cat").value;
   const cur = apr.editing ? apr.list.find(x => x.id === apr.editing) : null;
   const file = apr.picked;
+  const kind = file ? aprKindOf(file) : (cur && cur.file_kind) || "pdf";
   if (!titulo) { aprFormError("Informe o título da apresentação."); return; }
-  if (!file && !(cur && cur.file_path)) { aprFormError("Escolha o arquivo PDF da apresentação."); return; }
+  if (!file && !(cur && cur.file_path)) { aprFormError(aprIsAdm() ? "Escolha o arquivo da apresentação (PDF ou PowerPoint)." : "Escolha o arquivo PDF da apresentação."); return; }
+  if ((cur && !aprCanEditItem(cur)) || (kind === "pptx" && !aprIsAdm())) { aprFormError("Só o ADM envia e edita apresentações em PowerPoint."); return; }
   const btn = $apr("apr-f-save");
   apr.saving = true; btn.disabled = true; aprFormError("");
   const uploaded = [];   /* arquivos enviados nesta tentativa (para desfazer se algo falhar) */
   let insertedId = null;
   try {
     let meta = null;
-    if (file) { btn.textContent = "Lendo o PDF..."; meta = await aprInspectPdf(file); }
+    if (file && kind === "pptx") { if (apr.pickedMeta) meta = apr.pickedMeta; else { btn.textContent = "Lendo o PowerPoint..."; meta = await aprInspectPptx(file, titulo); } }
+    else if (file) { btn.textContent = "Lendo o PDF..."; meta = await aprInspectPdf(file); }
     const now = new Date().toISOString();
     const pedir = $apr("apr-f-pedir").checked;
     const base = { titulo, descricao, categoria, pedir_leitura: pedir, updated_by_name: (session && session.name) || "", updated_at: now };
     const id = cur ? cur.id : crypto.randomUUID();
     if (!cur) {
       /* a linha nasce primeiro: o banco só aceita arquivo de uma apresentação que já existe */
-      const { error } = await supabase.from("presentations").insert({ ...base, id, file_name: file.name, file_size: file.size, page_count: meta.pages, created_by: session.id, created_at: now });
+      const { error } = await supabase.from("presentations").insert({ ...base, id, file_kind: kind, file_name: file.name, file_size: file.size, page_count: meta.pages, created_by: session.id, created_at: now });
       if (error) throw Object.assign(new Error("insert"), { cause: error });
       insertedId = id;
     }
     const patch = { ...base };
+    let removeAfter = [];   /* arquivos antigos que saem depois que a linha é atualizada */
     if (file) {
       btn.textContent = "Enviando...";
       const stamp = Date.now();
       const filePath = `${id}/${stamp}-${aprSafeName(file.name)}`, coverPath = `${id}/capa-${stamp}.jpg`;
-      const up = await supabase.storage.from(APR_BUCKET).upload(filePath, file, { contentType: "application/pdf", upsert: false });
+      const up = await supabase.storage.from(APR_BUCKET).upload(filePath, file, { contentType: kind === "pptx" ? APR_MIME_PPTX : "application/pdf", upsert: false });
       if (up.error) throw Object.assign(new Error("upload"), { cause: up.error });
       uploaded.push(filePath);
+      patch.cover_path = null;
       if (meta.cover) {
         const upc = await supabase.storage.from(APR_BUCKET).upload(coverPath, meta.cover, { contentType: "image/jpeg", upsert: false });
         if (upc.error) console.error("Erro ao enviar a capa:", upc.error); else { uploaded.push(coverPath); patch.cover_path = coverPath; }
       }
-      Object.assign(patch, { file_path: filePath, file_name: file.name, file_size: file.size, page_count: meta.pages });
+      Object.assign(patch, { file_kind: kind, file_path: filePath, file_name: file.name, file_size: file.size, page_count: meta.pages });
       /* arquivo novo de uma apresentação que já pedia leitura: sobe a versão, e todos confirmam de novo (se a gestão deixou marcado) */
       if (cur && cur.pedir_leitura && pedir && $apr("apr-f-reread").checked) patch.leitura_versao = (cur.leitura_versao || 1) + 1;
+      if (cur && cur.file_path) {
+        if (aprIsPptx(cur) && kind === "pptx") {
+          /* PowerPoint por cima de PowerPoint: o anterior vira "versão antiga" (ficam as últimas 5; só o ADM abre) */
+          const old = { path: cur.file_path, name: cur.file_name || "", size: cur.file_size || 0, pages: cur.page_count || 0, at: aprStampOf(cur.file_path, cur.updated_at || now) };
+          const all = [old, ...aprVersions(cur)];
+          patch.versions = all.slice(0, APR_KEEP_VERSIONS);
+          removeAfter = [cur.cover_path, ...all.slice(APR_KEEP_VERSIONS).map(v => v.path)];
+        } else {
+          removeAfter = [cur.file_path, cur.cover_path, ...aprVersions(cur).map(v => v.path)];
+          if (aprVersions(cur).length) patch.versions = [];
+        }
+      }
     }
     btn.textContent = "Salvando...";
     const { data, error } = await supabase.from("presentations").update(patch).eq("id", id).select("id");
     if (error || !data || !data.length) throw Object.assign(new Error("update"), { cause: error });
     insertedId = null;
-    /* trocou o PDF: apaga o antigo (e a capa antiga) só depois de salvar */
-    if (file && cur) await aprRemoveFiles([cur.file_path, cur.cover_path]);
+    /* trocou o arquivo: apaga o antigo (e a capa antiga) só depois de salvar */
+    if (removeAfter.length) await aprRemoveFiles(removeAfter);
     $apr("apr-modal-backdrop").classList.remove("open");
     apr.saving = false;
     aprToast(cur ? "Apresentação atualizada" : "Apresentação enviada");
@@ -810,9 +1037,9 @@ async function aprSave() {
     if (!viaVerComo) console.error("Erro ao salvar apresentação:", e);
     await aprRemoveFiles(uploaded);
     if (insertedId) { try { await supabase.from("presentations").delete().eq("id", insertedId); } catch (e2) { /* sobra uma linha incompleta; aparece como "Envio incompleto" */ } }
-    if (!viaVerComo) aprFormError(e && e.message === "upload" ? "Não consegui enviar o PDF. Confira a conexão e tente de novo."
+    if (!viaVerComo) aprFormError(e && e.message === "upload" ? `Não consegui enviar o ${kind === "pptx" ? "arquivo" : "PDF"}. Confira a conexão e tente de novo.`
       : e && ["insert", "update"].includes(e.message) ? "Não consegui salvar. Confira sua permissão e tente de novo."
-      : aprPdfError(e));
+      : kind === "pptx" ? aprPptxError(e) : aprPdfError(e));
   } finally {
     apr.saving = false; btn.disabled = false; btn.textContent = "Salvar";
   }
@@ -821,11 +1048,11 @@ async function aprSave() {
 async function aprDelete() {
   const p = apr.editing ? apr.list.find(x => x.id === apr.editing) : null;
   if (!p || !aprCanDelete(p) || apr.saving) return;
-  if (!confirm(`Excluir a apresentação "${p.titulo}"?\n\nO PDF e a capa são apagados e ninguém mais consegue abrir. Esta ação não pode ser desfeita.`)) return;
+  if (!confirm(`Excluir a apresentação "${p.titulo}"?\n\n${aprIsPptx(p) ? "O arquivo do PowerPoint, as versões antigas e a capa são apagados" : "O PDF e a capa são apagados"} e ninguém mais consegue abrir. Esta ação não pode ser desfeita.`)) return;
   apr.saving = true;
   try {
     /* os arquivos saem primeiro: depois que a linha some, o banco deixa de reconhecer a pasta */
-    const rm = await aprRemoveFiles([p.file_path, p.cover_path]);
+    const rm = await aprRemoveFiles([p.file_path, p.cover_path, ...aprVersions(p).map(v => v.path)]);
     if (!rm.ok) { if (!rm.viewAs) aprFormError("Não consegui apagar os arquivos da apresentação. Confira a conexão e tente de novo."); return; }
     const { data, error } = await supabase.from("presentations").delete().eq("id", p.id).select("id");
     if (error || !data || !data.length) {
