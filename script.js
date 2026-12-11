@@ -5939,9 +5939,12 @@ function receivableFromDb(r) {
     amount: Number(r.amount) || 0, dueDate: r.due_date,
     paid: !!r.paid, paidAt: r.paid_at ? new Date(r.paid_at).getTime() : null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+    filePath: r.file_path || null, fileName: r.file_name || "",   /* comprovante do pagamento (bucket receivable-proofs) */
   };
 }
 function receivableToDb(r) {
+  /* file_path/file_name (comprovante do pagamento) ficam FORA daqui de propósito: só "Registrar pagamento" e "Anexar comprovante"
+     gravam essas colunas, por update direto. Assim uma tela desatualizada nunca apaga o comprovante que outra pessoa anexou. */
   return {
     id: r.id, deal_id: r.dealId, client_name: r.clientName,
     installment_number: r.installmentNumber, installments_total: r.installmentsTotal,
@@ -6562,10 +6565,11 @@ function recRenderDetail(g) {
     </div>
     <h3 class="rec-sub">Pagamentos recebidos</h3>
     ${paidRows.length ? `<table class="data-table">
-      <thead><tr><th>Recebido em</th><th>Valor</th><th></th></tr></thead>
+      <thead><tr><th>Recebido em</th><th>Valor</th><th>Comprovante</th><th></th></tr></thead>
       <tbody>${paidRows.map(r => `<tr>
         <td class="cell-muted">${r.paidAt ? new Date(r.paidAt).toLocaleDateString("pt-BR") : "—"}</td>
         <td class="cell-primary">${currency(r.amount)}</td>
+        <td class="rec-proof-cell">${recProofCell(r)}</td>
         <td class="cell-actions">${recCanManagePaid() ? `<button type="button" class="btn btn-ghost btn-sm" data-act="edit-paid-date" data-id="${r.id}">Editar data</button> ` : ""}<button type="button" class="btn btn-ghost btn-sm" data-act="toggle-paid" data-id="${r.id}">${t("fin.markPending")}</button>${recCanManagePaid() ? ` <button type="button" class="btn btn-danger btn-sm" data-act="delete-installment" data-id="${r.id}">Excluir</button>` : ""}</td>
       </tr>`).join("")}</tbody></table>` : `<p class="muted-note">Nenhum pagamento registrado ainda.</p>`}
     <h3 class="rec-sub">Saldo a receber</h3>
@@ -6596,6 +6600,82 @@ function recRefresh() { renderReceivables(); renderFinanceiroOverview(); }
 /* editar a data de um pagamento já realizado e excluir parcelas: só ADM e Financeiro (o banco também confere) */
 function recCanManagePaid() { return !!session && (session.role === "ADM" || session.role === "Financeiro"); }
 
+/* ---- comprovante de cada pagamento recebido: arquivo PRIVADO no bucket receivable-proofs (só quem tem o módulo Financeiro) ----
+   A linha da parcela paga guarda o caminho (file_path) e o nome (file_name). Um pagamento que quita mais de uma parcela
+   aponta todas para o mesmo arquivo; o arquivo só sai do bucket quando nenhuma linha usa mais. */
+const REC_PROOF_BUCKET = "receivable-proofs";
+const REC_PROOF_MAX = 10 * 1024 * 1024;
+const REC_PROOF_TYPES = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif" };
+function recProofCheck(file) {
+  const dot = file.name.lastIndexOf(".");
+  const extRaw = dot >= 0 ? file.name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  const type = Object.values(REC_PROOF_TYPES).includes(file.type) ? file.type : REC_PROOF_TYPES[extRaw];
+  if (!type) return { ok: false, msg: "Formato não aceito. Envie uma imagem (JPG, PNG, WEBP ou HEIC) ou um PDF." };
+  if (!(file.size > 0)) return { ok: false, msg: "O arquivo está vazio." };
+  if (file.size > REC_PROOF_MAX) return { ok: false, msg: "Arquivo muito grande (máximo 10 MB)." };
+  const ext = REC_PROOF_TYPES[extRaw] === type ? extRaw : Object.keys(REC_PROOF_TYPES).find(k => REC_PROOF_TYPES[k] === type);
+  return { ok: true, type, ext };
+}
+const recProofSize = n => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace(".", ",")} MB`);
+function recProofCell(r) {
+  if (r.filePath) {
+    return `<button type="button" class="btn btn-ghost btn-sm" data-act="view-proof" data-id="${r.id}" title="${escapeHtml(r.fileName || "Comprovante")}">📎 Ver</button>`
+      + (recCanManagePaid() ? ` <button type="button" class="btn btn-ghost btn-sm" data-act="attach-proof" data-id="${r.id}">Trocar</button>` : "");
+  }
+  return `<button type="button" class="btn btn-ghost btn-sm" data-act="attach-proof" data-id="${r.id}">+ Anexar</button>`;
+}
+/* sobe o arquivo numa pasta nova; devolve { path } ou { error } (error vazio = o aviso já saiu, como no "Ver como") */
+async function recUploadProof(file) {
+  const chk = recProofCheck(file);
+  if (!chk.ok) return { error: chk.msg };
+  const path = `${uid()}/comprovante-${Date.now()}.${chk.ext}`;
+  const { error } = await supabase.storage.from(REC_PROOF_BUCKET).upload(path, file, { contentType: chk.type });
+  if (error) {
+    console.error("Erro ao enviar comprovante do pagamento:", error);
+    return { error: error.code === "VIEW_AS" ? "" : "Não consegui enviar o comprovante. Confira a conexão e tente de novo." };
+  }
+  return { path };
+}
+/* apaga o arquivo do bucket, se nenhuma linha (conferido no banco, não só na tela) ainda aponta para ele */
+async function recRemoveProof(path) {
+  if (!path) return;
+  const { data, error: e1 } = await supabase.from("receivables").select("id").eq("file_path", path).limit(1);
+  if (e1 || (data && data.length)) return;
+  const { error } = await supabase.storage.from(REC_PROOF_BUCKET).remove([path]);
+  if (error) console.error("Erro ao apagar comprovante do pagamento:", error);
+}
+async function recOpenProof(path) {
+  const win = window.open("", "_blank");
+  const { data, error } = await supabase.storage.from(REC_PROOF_BUCKET).createSignedUrl(path, 300);
+  if (error || !data) { if (win) win.close(); alert("Não consegui abrir o comprovante."); return; }
+  if (win) { win.opener = null; win.location.href = data.signedUrl; } else window.open(data.signedUrl, "_blank", "noopener");
+}
+/* anexa (ou troca) o comprovante de um pagamento JÁ registrado */
+let recAttachBusy = false;
+async function recAttachProof(id, file) {
+  if (recAttachBusy) return;
+  const r = receivables.find(x => x.id === id);
+  if (!r || !r.paid) return;
+  recAttachBusy = true;
+  try {
+    const old = r.filePath || null;
+    const up = await recUploadProof(file);
+    if (!up.path) { if (up.error) alert(up.error); return; }
+    const name = file.name.slice(0, 200);
+    const { data, error } = await supabase.from("receivables").update({ file_path: up.path, file_name: name }).eq("id", id).select("id");
+    if (error || !data || !data.length) {
+      if (error) console.error("Erro ao salvar comprovante do pagamento:", error);
+      await supabase.storage.from(REC_PROOF_BUCKET).remove([up.path]);
+      alert("Não foi possível salvar o comprovante. Confira sua permissão e tente de novo.");
+      return;
+    }
+    r.filePath = up.path; r.fileName = name;
+    recRefresh();
+    if (old && old !== up.path) await recRemoveProof(old);
+    if (typeof agendaToast === "function") agendaToast(old ? "Comprovante trocado" : "Comprovante anexado");
+  } finally { recAttachBusy = false; }
+}
+
 function recEnsureModals() {
   if (document.getElementById("rec-recv-backdrop")) return;
   const wrap = document.createElement("div");
@@ -6617,11 +6697,21 @@ function recEnsureModals() {
       <p class="muted-note" id="rec-pay-info"></p>
       <label><span>Valor recebido (€)</span><input type="number" id="rec-pay-amount" min="0.01" step="0.01" required></label>
       <label><span>Data do recebimento</span><input type="date" id="rec-pay-date" required></label>
+      <div class="enr-passport-box">
+        <span class="enr-passport-title">Comprovante do pagamento (opcional)</span>
+        <div class="enr-photo-row">
+          <input type="file" id="rec-pay-proof" accept="image/*,application/pdf" hidden>
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-pay-proof-pick">Anexar comprovante</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rec-pay-proof-clear" style="display:none;">Tirar arquivo</button>
+        </div>
+        <span class="muted-note" id="rec-pay-proof-status"></span>
+      </div>
       <p class="muted-note">O valor sai do saldo a receber. Pode ser qualquer valor, sem parcelas.</p>
       <div class="modal-actions"><div class="spacer"></div>
         <button type="button" class="btn btn-ghost" id="rec-pay-cancel">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="rec-pay-save">Salvar pagamento</button></div>
     </form></div></div>
+  <input type="file" id="rec-attach-input" accept="image/*,application/pdf" hidden>
   <div class="modal-backdrop" id="rec-date-backdrop"><div class="modal">
     <div class="modal-header"><h2>Editar data do pagamento</h2><button class="btn-icon" id="rec-date-close" type="button">&times;</button></div>
     <form id="rec-date-form">
@@ -6660,36 +6750,97 @@ function recEnsureModals() {
   const closePay = () => $("rec-pay-backdrop").classList.remove("open");
   ["rec-pay-close", "rec-pay-cancel"].forEach(i => $(i).addEventListener("click", closePay));
   $("rec-pay-backdrop").addEventListener("click", e => { if (e.target.id === "rec-pay-backdrop") closePay(); });
+  /* comprovante (opcional) do pagamento que está sendo registrado */
+  let recPayProofFile = null, recPayBusy = false;
+  const recPayProofShow = () => {
+    const f = recPayProofFile;
+    $("rec-pay-proof-status").textContent = f ? `${f.name} (${recProofSize(f.size)}) — será enviado ao salvar` : "Nenhum arquivo. Imagem ou PDF, até 10 MB.";
+    $("rec-pay-proof-pick").textContent = f ? "Trocar arquivo" : "Anexar comprovante";
+    $("rec-pay-proof-clear").style.display = f ? "" : "none";
+  };
+  $("rec-pay-proof-pick").addEventListener("click", () => $("rec-pay-proof").click());
+  $("rec-pay-proof").addEventListener("change", e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const chk = recProofCheck(f);
+    if (!chk.ok) { alert(chk.msg); return; }
+    recPayProofFile = f;
+    recPayProofShow();
+  });
+  $("rec-pay-proof-clear").addEventListener("click", () => { recPayProofFile = null; recPayProofShow(); });
+
   $("rec-pay-form").addEventListener("submit", async e => {
     e.preventDefault();
-    const g = recGroups().find(x => x.key === recPayKey);
-    if (!g) return;
+    if (recPayBusy) return;
+    const g0 = recGroups().find(x => x.key === recPayKey);
+    if (!g0) return;
     const amt = round2(parseFloat($("rec-pay-amount").value));
     const when = $("rec-pay-date").value;
     if (!(amt > 0) || !when) return;
     if (when > localDayStr(Date.now())) { alert("A data do recebimento não pode ser no futuro."); return; }
-    if (amt > g.pending + 0.005) { alert(`O valor (${currency(amt)}) passa do saldo a receber (${currency(g.pending)}).`); return; }
-    const paidAt = new Date(`${when}T12:00:00`).getTime();
-    const open = g.rows.filter(r => !r.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)) || a.createdAt - b.createdAt);
-    const toSave = [];
-    let left = amt;
-    for (const r of open) {
-      if (left <= 0.004) break;
-      if (left >= r.amount - 0.005) { left = round2(left - r.amount); r.paid = true; r.paidAt = paidAt; toSave.push(r); }
-      else {
-        const rest = { id: uid(), dealId: r.dealId, clientName: r.clientName, installmentNumber: r.installmentNumber, installmentsTotal: r.installmentsTotal,
-          amount: round2(r.amount - left), dueDate: r.dueDate, paid: false, paidAt: null, createdAt: Date.now() };
-        receivables.push(rest);
-        r.amount = left; r.paid = true; r.paidAt = paidAt; left = 0;
-        toSave.push(r, rest);
+    if (amt > g0.pending + 0.005) { alert(`O valor (${currency(amt)}) passa do saldo a receber (${currency(g0.pending)}).`); return; }
+    const saveBtn = $("rec-pay-save");
+    recPayBusy = true; saveBtn.disabled = true;
+    try {
+      /* o comprovante sobe ANTES de lançar o pagamento: se falhar, nada é lançado e o formulário continua aberto, preenchido */
+      let proof = null;
+      if (recPayProofFile) {
+        saveBtn.textContent = "Enviando comprovante...";
+        const up = await recUploadProof(recPayProofFile);
+        if (!up.path) { if (up.error) alert(up.error); return; }
+        proof = { path: up.path, name: recPayProofFile.name.slice(0, 200) };
       }
+      /* a conta é lida de novo depois da espera: outra pessoa pode ter mexido nela enquanto o arquivo subia */
+      const g = recGroups().find(x => x.key === recPayKey);
+      if (!g || amt > g.pending + 0.005) {
+        if (proof) await supabase.storage.from(REC_PROOF_BUCKET).remove([proof.path]);
+        closePay();
+        recRefresh();
+        alert("O saldo desta conta mudou enquanto o comprovante subia. Nada foi lançado: abra o pagamento de novo e confira os valores.");
+        return;
+      }
+      const paidAt = new Date(`${when}T12:00:00`).getTime();
+      const open = g.rows.filter(r => !r.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)) || a.createdAt - b.createdAt);
+      const toSave = [], paidNow = [];
+      let left = amt;
+      for (const r of open) {
+        if (left <= 0.004) break;
+        if (left >= r.amount - 0.005) { left = round2(left - r.amount); r.paid = true; r.paidAt = paidAt; toSave.push(r); paidNow.push(r); }
+        else {
+          const rest = { id: uid(), dealId: r.dealId, clientName: r.clientName, installmentNumber: r.installmentNumber, installmentsTotal: r.installmentsTotal,
+            amount: round2(r.amount - left), dueDate: r.dueDate, paid: false, paidAt: null, createdAt: Date.now() };
+          receivables.push(rest);
+          r.amount = left; r.paid = true; r.paidAt = paidAt; left = 0;
+          toSave.push(r, rest); paidNow.push(r);
+        }
+      }
+      if (g.dealId) toSave.push(...recRenumber(g.dealId));
+      closePay();
+      recRefresh();
+      const ok = await saveReceivables([...new Set(toSave)]);
+      if (!ok) {
+        if (proof) await supabase.storage.from(REC_PROOF_BUCKET).remove([proof.path]);
+        alert("Não foi possível salvar o pagamento. Recarregue a página e confira antes de tentar de novo.");
+        return;
+      }
+      /* liga o comprovante às parcelas que este pagamento quitou (update direto só nas colunas do arquivo) */
+      let proofOk = true;
+      if (proof) {
+        const ids = paidNow.map(r => r.id);
+        const { data, error } = await supabase.from("receivables").update({ file_path: proof.path, file_name: proof.name }).in("id", ids).select("id");
+        if (error) console.error("Erro ao ligar o comprovante ao pagamento:", error);
+        const done = new Set((!error && data ? data : []).map(x => x.id));
+        paidNow.forEach(r => { if (done.has(r.id)) { r.filePath = proof.path; r.fileName = proof.name; } });
+        if (!done.size) await supabase.storage.from(REC_PROOF_BUCKET).remove([proof.path]);
+        proofOk = done.size === ids.length;
+        recRefresh();
+      }
+      if (!proofOk) alert("O pagamento foi registrado, mas o comprovante não ficou salvo. Use \"+ Anexar\" na linha do pagamento para tentar de novo.");
+      else if (typeof agendaToast === "function") agendaToast(proof ? "Pagamento registrado, com comprovante" : "Pagamento registrado");
+    } finally {
+      recPayBusy = false; saveBtn.disabled = false; saveBtn.textContent = "Salvar pagamento";
     }
-    if (g.dealId) toSave.push(...recRenumber(g.dealId));
-    closePay();
-    recRefresh();
-    const ok = await saveReceivables([...new Set(toSave)]);
-    if (!ok) alert("Não foi possível salvar o pagamento. Recarregue a página e confira antes de tentar de novo.");
-    else if (typeof agendaToast === "function") agendaToast("Pagamento registrado");
   });
   window.recOpenPay = key => {
     const g = recGroups().find(x => x.key === key);
@@ -6700,9 +6851,23 @@ function recEnsureModals() {
     $("rec-pay-amount").max = g.pending;
     $("rec-pay-date").value = localDayStr(Date.now());
     $("rec-pay-date").max = localDayStr(Date.now());
+    recPayProofFile = null;
+    recPayProofShow();
     $("rec-pay-backdrop").classList.add("open");
     $("rec-pay-amount").focus();
   };
+
+  /* anexar (ou trocar) o comprovante de um pagamento que já estava registrado */
+  let recAttachId = null;
+  window.recPickProof = id => { recAttachId = id; $("rec-attach-input").click(); };
+  $("rec-attach-input").addEventListener("change", async e => {
+    const f = e.target.files[0], id = recAttachId;
+    e.target.value = ""; recAttachId = null;
+    if (!f || !id) return;
+    const chk = recProofCheck(f);
+    if (!chk.ok) { alert(chk.msg); return; }
+    await recAttachProof(id, f);
+  });
 
   /* data de um pagamento já realizado */
   const closeDate = () => $("rec-date-backdrop").classList.remove("open");
@@ -6900,6 +7065,7 @@ async function recDeleteInstallment(id) {
   const renumbered = r.dealId ? recRenumber(r.dealId) : [];
   recRefresh();
   if (renumbered.length && !(await saveReceivables(renumbered))) alert("A parcela foi excluída, mas a numeração das demais não foi salva. Recarregue a página e confira.");
+  if (r.filePath) await recRemoveProof(r.filePath);   /* o comprovante só sai do bucket se nenhuma outra parcela usa o mesmo arquivo */
 }
 
 document.getElementById("subview-fin-receivables").addEventListener("click", async e => {
@@ -6915,6 +7081,10 @@ document.getElementById("subview-fin-receivables").addEventListener("click", asy
   }
   const payBtn = e.target.closest('button[data-act="pay"]');
   if (payBtn) { recEnsureModals(); window.recOpenPay(payBtn.dataset.key); return; }
+  const viewProofBtn = e.target.closest('button[data-act="view-proof"]');
+  if (viewProofBtn) { const pr = receivables.find(x => x.id === viewProofBtn.dataset.id); if (pr && pr.filePath) await recOpenProof(pr.filePath); return; }
+  const attachProofBtn = e.target.closest('button[data-act="attach-proof"]');
+  if (attachProofBtn) { recEnsureModals(); window.recPickProof(attachProofBtn.dataset.id); return; }
   const dlBtn = e.target.closest('button[data-act="apply-deadline"]');
   if (dlBtn) { await recApplyDeadline(dlBtn.dataset.key); return; }
   const gapBtn = e.target.closest('button[data-act="complete-gap"]');
@@ -6925,11 +7095,20 @@ document.getElementById("subview-fin-receivables").addEventListener("click", asy
   if (!btn) return;
   const r = receivables.find(x => x.id === btn.dataset.id);
   if (!r) return;
+  /* o comprovante pertence ao pagamento: se o pagamento volta a pendente, o comprovante dele sai junto (com aviso, para não perder sem querer) */
+  const proofPath = r.paid && r.filePath ? r.filePath : null;
+  if (proofPath && !confirm("Este pagamento tem um comprovante anexado.\n\nAo marcar como pendente, o comprovante é removido. Continuar?")) return;
   r.paid = !r.paid;
   r.paidAt = r.paid ? Date.now() : null;
+  if (proofPath) { r.filePath = null; r.fileName = ""; }
   renderReceivables();
   renderFinanceiroOverview();
   await updateReceivableRemote(r);
+  if (proofPath) {
+    const { error } = await supabase.from("receivables").update({ file_path: null, file_name: null }).eq("id", r.id);
+    if (error) console.error("Erro ao soltar o comprovante da parcela:", error);
+    else await recRemoveProof(proofPath);
+  }
 });
 document.getElementById("fin-rec-filter-status").addEventListener("change", renderReceivables);
 document.getElementById("fin-rec-sort").addEventListener("change", renderReceivables);
