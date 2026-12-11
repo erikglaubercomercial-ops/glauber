@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#173d67">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'">
+<title>Peregrinos · Consultores</title>
+<link rel="manifest" href="/consultores/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/consultores/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/consultores/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Consultores">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap">
+<link rel="stylesheet" href="/consultores/app.css?v=1">
+</head>
+<body class="booting">
+
+<!-- ícones (um só desenho de cada, reaproveitado com <use>) -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-team" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-3-3.87"/><path d="M4 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M17 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="2.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M1 1l22 22M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></symbol>
+</svg>
+
+<!-- carregando -->
+<section class="screen screen-boot" id="screenBoot" aria-live="polite">
+  <img class="boot-logo" src="/consultores/icons/symbol-128.png" alt="" width="64" height="76">
+  <p id="bootText">Carregando…</p>
+  <button class="btn btn-azul" id="bootRetry" type="button" hidden>Tentar de novo</button>
+</section>
+
+<!-- entrar -->
+<section class="screen screen-login" id="screenLogin" aria-labelledby="loginTitle" hidden>
+  <div class="login-card">
+    <div class="login-brand">
+      <span class="login-logo"><img src="/consultores/icons/symbol-128.png" alt="" width="40" height="48"></span>
+      <h1 id="loginTitle">Peregrinos<br>Consultores</h1>
+      <p class="slogan">O caminho transforma.</p>
+    </div>
+    <form class="login-form" id="loginForm" novalidate>
+      <h2>Entrar</h2>
+      <p class="sub">Use o e-mail e a senha que você já tem no CRM da Peregrinos.</p>
+      <div class="form-alert error" id="loginError" role="alert" hidden></div>
+      <div class="form-alert info" id="loginInfo" role="status" hidden></div>
+      <div class="field"><label for="loginEmail">E-mail</label>
+        <input id="loginEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required></div>
+      <div class="field"><label for="loginPassword">Senha</label>
+        <div class="pass-wrap">
+          <input id="loginPassword" type="password" autocomplete="current-password" required>
+          <button class="pass-toggle" id="passToggle" type="button" aria-label="Mostrar a senha" aria-pressed="false">Mostrar</button>
+        </div></div>
+      <button class="btn btn-primary btn-block" id="loginSubmit" type="submit">Entrar</button>
+      <button class="link-btn" id="forgotBtn" type="button">Esqueci minha senha</button>
+    </form>
+  </div>
+</section>
+
+<!-- função sem acesso ao app -->
+<section class="screen screen-blocked" id="screenBlocked" aria-labelledby="blockedTitle" hidden>
+  <div class="login-card narrow">
+    <h2 id="blockedTitle">Este app é da equipe comercial</h2>
+    <p class="sub" id="blockedText">O App dos Consultores é para consultores, gerentes e ADM. O restante do CRM continua no computador.</p>
+    <a class="btn btn-azul btn-block" href="/">Abrir o CRM</a>
+    <button class="btn btn-block" id="blockedLogout" type="button">Sair</button>
+  </div>
+</section>
+
+<!-- app -->
+<div class="app" id="app" hidden>
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <span class="brand-mark"><img src="/consultores/icons/symbol-128.png" alt="" width="20" height="24"></span>
+      <h1>Peregrinos · Consultores</h1>
+    </div>
+    <div class="top-actions">
+      <span class="conn-pill" id="connPill" hidden><svg class="ic"><use href="#i-wifi-off"/></svg>Sem conexão</span>
+      <button class="me-btn" id="meBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="meMenu" aria-label="Minha conta"><span class="avatar sm" id="meAvatar"></span></button>
+    </div>
+  </header>
+  <div class="menu" id="meMenu" role="menu" hidden>
+    <div class="menu-who"><b id="meName"></b><span id="meRole"></span></div>
+    <a class="menu-item" role="menuitem" href="/">Abrir o CRM no computador</a>
+    <button class="menu-item" id="logoutBtn" role="menuitem" type="button"><svg class="ic"><use href="#i-logout"/></svg>Sair</button>
+  </div>
+
+  <div class="layout">
+    <section class="col-list" id="colList">
+      <div class="views" id="views">
+
+        <section class="view" id="view-conversas" aria-labelledby="h-conversas" hidden>
+          <div class="view-head">
+            <h2 class="sr-only" id="h-conversas">Conversas</h2>
+            <div class="search"><svg class="ic"><use href="#i-search"/></svg>
+              <input id="convSearch" type="search" placeholder="Nome, telefone ou mensagem" aria-label="Buscar conversas por nome, telefone ou mensagem" autocomplete="off"></div>
+            <div class="chips" id="convChips" role="group" aria-label="Filtrar conversas"></div>
+          </div>
+          <div class="view-body" id="convBody"></div>
+        </section>
+
+        <section class="view" id="view-leads" aria-labelledby="h-leads" hidden>
+          <div class="view-head">
+            <h2 class="sr-only" id="h-leads">Leads</h2>
+            <div class="search"><svg class="ic"><use href="#i-search"/></svg>
+              <input id="leadSearch" type="search" placeholder="Nome, e-mail ou telefone" aria-label="Buscar leads por nome, e-mail ou telefone" autocomplete="off"></div>
+            <div class="chips" id="leadChips" role="group" aria-label="Filtrar leads"></div>
+          </div>
+          <div class="view-body" id="leadBody"></div>
+        </section>
+
+        <section class="view" id="view-followups" aria-labelledby="h-followups" hidden>
+          <div class="view-head row">
+            <h2 id="h-followups">Follow-ups</h2>
+            <button class="btn btn-primary btn-sm" id="fuNew" type="button"><svg class="ic"><use href="#i-plus"/></svg>Novo</button>
+          </div>
+          <div class="view-head sub" id="fuChipsWrap" hidden><div class="chips" id="fuChips" role="group" aria-label="Filtrar follow-ups"></div></div>
+          <div class="view-body" id="fuBody"></div>
+        </section>
+
+        <section class="view" id="view-fila" aria-labelledby="h-fila" hidden>
+          <div class="view-head">
+            <h2 id="h-fila">Fila sem consultor</h2>
+            <p class="view-sub" id="filaSub"></p>
+          </div>
+          <div class="view-body" id="filaBody"></div>
+        </section>
+
+        <section class="view" id="view-equipe" aria-labelledby="h-equipe" hidden>
+          <div class="view-head">
+            <h2 id="h-equipe">Equipe</h2>
+            <p class="view-sub">Conversas e follow-ups de cada pessoa neste momento.</p>
+          </div>
+          <div class="view-body" id="equipeBody"></div>
+        </section>
+
+      </div>
+      <nav class="bottom-nav" id="bottomNav" aria-label="Áreas do app"></nav>
+    </section>
+
+    <section class="col-detail" id="colDetail" aria-label="Conversa">
+      <div class="detail-empty" id="detailEmpty">
+        <img src="/consultores/icons/symbol-128.png" alt="" width="64" height="76">
+        <p>Escolha uma conversa para começar.</p>
+      </div>
+      <div class="chat" id="chat" hidden>
+        <header class="chat-head">
+          <button class="icon-btn back-btn" id="chatBack" type="button" aria-label="Voltar para a lista"><svg class="ic"><use href="#i-back"/></svg></button>
+          <span class="avatar" id="chatAvatar"></span>
+          <div class="who"><h2 id="chatName"></h2><p id="chatSub"></p></div>
+          <button class="btn btn-azul btn-sm" id="chatAssign" type="button" hidden>Atribuir</button>
+          <button class="icon-btn" id="chatInfo" type="button" aria-label="Detalhes do lead"><svg class="ic"><use href="#i-info"/></svg></button>
+        </header>
+        <div class="chat-note" id="chatNote" hidden></div>
+        <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Mensagens"></div>
+        <button class="jump-bottom" id="jumpBottom" type="button" hidden><svg class="ic"><use href="#i-down"/></svg>Mensagens novas</button>
+        <div class="quick-bar">
+          <div class="quick" id="quickBar" role="list" aria-label="Respostas rápidas. Role para o lado para ver mais."></div>
+          <button class="quick-more" id="quickMore" type="button" aria-haspopup="dialog" aria-label="Ver todas as respostas rápidas" title="Ver todas as respostas rápidas"><svg class="ic"><use href="#i-dots"/></svg></button>
+        </div>
+        <form class="composer" id="composer" novalidate>
+          <button class="note-toggle" id="noteToggle" type="button" aria-pressed="false" aria-label="Escrever nota interna (o cliente não vê)" title="Nota interna: o cliente não vê"><svg class="ic"><use href="#i-note"/></svg></button>
+          <textarea id="composerInput" rows="1" placeholder="Escreva como Peregrinos…" aria-label="Mensagem para o cliente" maxlength="4000"></textarea>
+          <button class="send-btn" id="sendBtn" type="submit" aria-label="Enviar"><svg class="ic"><use href="#i-send"/></svg></button>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- folha que sobe de baixo (respostas rápidas, lead, follow-up, atribuir) -->
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" hidden>
+  <div class="sheet-head">
+    <button class="icon-btn sheet-back" id="sheetBack" type="button" aria-label="Voltar" hidden><svg class="ic"><use href="#i-back"/></svg></button>
+    <div class="sheet-titles"><h2 id="sheetTitle"></h2><p id="sheetSub" hidden></p></div>
+    <button class="icon-btn sheet-close" id="sheetClose" type="button" aria-label="Fechar"><svg class="ic"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+</section>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<noscript><p class="noscript">Ative o JavaScript para usar o App dos Consultores.</p></noscript>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="/config.js?v=1794442137"></script>
+<script src="/auth.js?v=1794653347"></script>
+<script src="/consultores/core.js?v=1"></script>
+<script src="/consultores/app.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "id": "/consultores/",
+  "name": "Peregrinos · Consultores",
+  "short_name": "Consultores",
+  "description": "Atendimento dos consultores da Peregrinos Intercâmbio: conversas, leads e follow-ups no celular.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/consultores/",
+  "scope": "/consultores/",
+  "display": "standalone",
+  "background_color": "#f2f5f9",
+  "theme_color": "#173d67",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/consultores/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/consultores/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/consultores/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

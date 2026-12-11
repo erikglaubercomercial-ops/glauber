@@ -1,0 +1,359 @@
+/* ============================================================
+   APP DOS CONSULTORES — funções puras (sem tela e sem rede).
+   Carregado antes de app.js; no navegador fica em window.ConsultoresCore.
+   Testado em testes/consultores-core.test.js (node testes/consultores-core.test.js).
+   ============================================================ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.ConsultoresCore = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  /* metas do CRM (whatsapp.js: WA_GOAL_MIN = 20 e WA_RED_MIN = 60) */
+  var WAIT_GOAL_MIN = 20, WAIT_RED_MIN = 60;
+  /* limites do banco (migração 107) */
+  var QUICK_TITLE_MAX = 80, QUICK_BODY_MAX = 2000, QUICK_CATEGORY_MAX = 60;
+  /* grupos de respostas rápidas do CRM no computador (whatsapp.js: WA_QR_GROUPS) */
+  var QUICK_GROUPS = ["Topo de Funil", "Meio de Funil", "Em Fechamento"];
+  var FOLLOWUP_KINDS = ["Ligação", "WhatsApp", "Reunião", "Enviar cotação", "Cobrar documento", "Outro"];
+  var REMIND_OPTIONS = [
+    { min: 0, label: "No horário" },
+    { min: 15, label: "15 min antes" },
+    { min: 60, label: "1 hora antes" },
+    { min: 1440, label: "1 dia antes" }
+  ];
+  /* só estas funções usam o app; as demais (MKT, Financeiro, Influencer…) seguem no CRM do computador */
+  var APP_ROLES = ["ADM", "Gerente", "Consultor"];
+  /* DDI por país (mesma lista do cadastro de leads do CRM) */
+  var DDI = {
+    BR: "55", PT: "351", IE: "353", US: "1", CA: "1", GB: "44", AU: "61", NZ: "64", ES: "34", FR: "33", DE: "49",
+    IT: "39", NL: "31", CH: "41", MT: "356", AR: "54", CL: "56", CO: "57", UY: "598", PY: "595", PE: "51", MX: "52",
+    JP: "81", CN: "86", AO: "244", MZ: "258"
+  };
+  var AVATAR_COLORS = ["#3060a0", "#173d67", "#a65e0e", "#42586e", "#2e6e8e", "#7c4a21", "#1f4e79", "#5b6b7c"];
+  var WEEKDAYS = ["dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."];
+  var TITLES = ["dr", "dra", "sr", "sra", "srta", "prof", "profa", "mr", "mrs", "ms"];
+
+  /* ---------------- texto ---------------- */
+  function str(v) { return v == null ? "" : String(v); }
+  function norm(s) { return str(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim(); }
+  function digits(v) { return str(v).replace(/\D+/g, ""); }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function truncate(s, n) { s = str(s); return s.length > n ? s.slice(0, Math.max(0, n - 1)).trimEnd() + "…" : s; }
+  function matchesQuery(q, fields) {
+    var needle = norm(q);
+    if (!needle) return true;
+    return norm((fields || []).join(" ")).indexOf(needle) >= 0;
+  }
+
+  /* ---------------- permissões (a tela só reflete o que o banco já decide) ---------------- */
+  function capsFor(session) {
+    var role = session && session.role;
+    var sec = session && (session.secondaryRole || session.secondary_role);
+    var socio = sec === "Sócio";
+    var allowed = APP_ROLES.indexOf(role) >= 0;
+    var mgr = role === "ADM" || role === "Gerente";
+    return {
+      role: role || "",
+      allowed: allowed,
+      isSocio: socio,
+      viewAll: allowed && (mgr || socio),    /* ver as conversas de todos (o banco libera para ADM, Gerente e Sócio) */
+      assign: allowed && mgr,                /* distribuir a fila: a função wa_assign só aceita ADM e Gerente */
+      editTeamQuick: allowed && mgr          /* respostas rápidas da equipe: só ADM e Gerente editam */
+    };
+  }
+
+  /* ---------------- nome do cliente e {nome} ---------------- */
+  function firstName(raw) {
+    var s = str(raw).trim().replace(/^[^\p{L}]+/u, "");
+    var toks = s.split(/\s+/).filter(Boolean);
+    while (toks.length > 1 && TITLES.indexOf(norm(toks[0]).replace(/\.$/, "")) >= 0) toks.shift();
+    var tok = toks[0] || "";
+    var word = tok.replace(/[^\p{L}'’-]+$/u, "");
+    if (!word || /\d/.test(tok)) return "";
+    if (word.replace(/[^\p{L}]/gu, "").length < 2) return "";
+    if (word === word.toUpperCase() || word === word.toLowerCase()) {
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    }
+    return word;
+  }
+  /* troca {nome} pelo primeiro nome; sem nome confiável, tira o {nome} e a pontuação que o acompanhava */
+  function fillName(body, name) {
+    var text = str(body), first = firstName(name);
+    if (first) return text.replace(/\{nome\}/gi, function () { return first; });
+    var out = text.replace(/[ \t]*,?[ \t]*\{nome\}/gi, "");
+    out = out.split("\n").map(function (line) {
+      var had = /^[ \t]*[,;:][ \t]*/.test(line);
+      line = line.replace(/^[ \t]*[,;:][ \t]*/, "");
+      if (had && line) line = line.charAt(0).toUpperCase() + line.slice(1);
+      return line.replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([!?.,;:])/g, "$1");
+    }).join("\n");
+    return out.trim() === "" ? "" : out;
+  }
+  function insertAtCaret(current, insert, start, end) {
+    var cur = str(current);
+    if (!cur.trim()) return insert;
+    var s = typeof start === "number" ? start : cur.length, e = typeof end === "number" ? end : s;
+    var before = cur.slice(0, s), after = cur.slice(e);
+    var sep = before && !/\s$/.test(before) ? "\n" : "";
+    return before + sep + insert + after;
+  }
+
+  /* ---------------- telefone ---------------- */
+  function leadDigits(lead) {
+    if (!lead) return "";
+    var ddd = digits(lead.phone_ddd), num = digits(lead.phone_number);
+    if (!ddd || !num) return "";
+    return (DDI[lead.country_code || "BR"] || "55") + ddd + num;
+  }
+  function validDigits(d) { d = digits(d); return d.length >= 8 && d.length <= 15 ? d : ""; }
+  function waLink(d, text) {
+    var v = validDigits(d);
+    if (!v) return "";
+    return "https://wa.me/" + v + (text ? "?text=" + encodeURIComponent(text) : "");
+  }
+  function telLink(d) { var v = validDigits(d); return v ? "tel:+" + v : ""; }
+  function fmtPhone(d) {
+    d = digits(d);
+    if (!d) return "";
+    if (d.indexOf("55") === 0 && (d.length === 12 || d.length === 13)) {
+      var ddd = d.slice(2, 4), n = d.slice(4);
+      return "+55 (" + ddd + ") " + (n.length === 9 ? n.slice(0, 5) + "-" + n.slice(5) : n.slice(0, 4) + "-" + n.slice(4));
+    }
+    return "+" + d;
+  }
+
+  /* ---------------- avatar ---------------- */
+  function initials(name) {
+    function letter(w) { var m = w.match(/\p{L}/u); return m ? m[0] : ""; }
+    var parts = str(name).trim().split(/\s+/).filter(function (w) { return letter(w); });
+    return ((parts[0] ? letter(parts[0]) : "") + (parts[1] ? letter(parts[1]) : "")).toUpperCase() || "#";
+  }
+  function colorFor(name) {
+    var s = str(name), h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+    return AVATAR_COLORS[h % AVATAR_COLORS.length];
+  }
+
+  /* ---------------- datas ---------------- */
+  function startOfDay(ms) { var d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+  function dayDiff(aMs, bMs) {
+    var A = new Date(aMs), B = new Date(bMs);
+    return Math.round((Date.UTC(A.getFullYear(), A.getMonth(), A.getDate()) - Date.UTC(B.getFullYear(), B.getMonth(), B.getDate())) / 86400000);
+  }
+  function dayKey(iso) { var d = new Date(iso); return isNaN(d) ? "" : d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function fmtClock(iso) { var d = new Date(iso); return isNaN(d) ? "" : pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+  function fmtListTime(iso, now) {
+    var t = Date.parse(iso);
+    if (!isFinite(t)) return "";
+    var n = now == null ? Date.now() : now, diff = dayDiff(n, t);
+    if (diff <= 0) return fmtClock(iso);
+    if (diff === 1) return "Ontem";
+    var d = new Date(t);
+    if (diff < 7) return WEEKDAYS[d.getDay()];
+    return pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1);
+  }
+  function fmtDayLabel(iso, now) {
+    var t = Date.parse(iso);
+    if (!isFinite(t)) return "";
+    var n = now == null ? Date.now() : now, diff = dayDiff(n, t), d = new Date(t);
+    var dm = pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1);
+    if (diff <= 0) return "Hoje";
+    if (diff === 1) return "Ontem";
+    if (diff < 7) return WEEKDAYS[d.getDay()] + ", " + dm;
+    return dm + "/" + d.getFullYear();
+  }
+  function fmtDateTime(iso, now) {
+    var t = Date.parse(iso);
+    if (!isFinite(t)) return "";
+    var n = now == null ? Date.now() : now, diff = dayDiff(t, n), d = new Date(t);
+    var day = diff === 0 ? "Hoje" : diff === 1 ? "Amanhã" : diff === -1 ? "Ontem" : pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1);
+    return day + " · " + fmtClock(iso);
+  }
+  function fmtDuration(min) {
+    if (min == null) return "";
+    min = Math.max(0, Math.floor(min));
+    if (min < 1) return "menos de 1 min";
+    if (min < 60) return min + " min";
+    var h = Math.floor(min / 60), m = min % 60;
+    if (h < 24) return m ? h + " h " + pad2(m) : h + " h";
+    var d = Math.floor(h / 24);
+    return d + (d === 1 ? " dia" : " dias");
+  }
+
+  /* ---------------- conversas ---------------- */
+  /* "aguardando" = a última mensagem foi do cliente (o webhook grava last_message_at e last_inbound_at com o mesmo valor;
+     resposta ou nota nossa não mexe em last_inbound_at) */
+  function isWaiting(conv) {
+    if (!conv || !conv.last_inbound_at) return false;
+    var inb = Date.parse(conv.last_inbound_at), last = Date.parse(conv.last_message_at);
+    if (!isFinite(inb)) return false;
+    if (!isFinite(last)) return true;
+    return inb >= last - 1500;
+  }
+  function waitingMinutes(conv, now) {
+    if (!isWaiting(conv)) return null;
+    return Math.max(0, Math.floor(((now == null ? Date.now() : now) - Date.parse(conv.last_inbound_at)) / 60000));
+  }
+  function waitLevel(min) {
+    if (min == null) return "";
+    if (min > WAIT_RED_MIN) return "late";
+    if (min > WAIT_GOAL_MIN) return "warn";
+    return "wait";
+  }
+  function isQueueConv(c) { return !!c && !c.consultor_id && !c.lead_id; }
+  function convOwnerId(c, lead) { return (c && c.consultor_id) || (lead && lead.consultor_id) || null; }
+  function convTitle(c, lead) {
+    var n = str((lead && lead.name) || (c && c.contact_name)).trim();
+    if (n && !/^\+?\d[\d\s().-]*$/.test(n)) return n;
+    return fmtPhone(c && c.phone) || "Contato sem nome";
+  }
+  function convNameForTemplate(c, lead) { return str((lead && lead.name) || (c && c.contact_name)).trim(); }
+  function filterConvs(convs, o) {
+    o = o || {};
+    var f = o.filter || "todas", q = o.q || "", leads = o.leadsById || {}, me = o.meId;
+    return (convs || []).filter(function (c) {
+      if (isQueueConv(c)) return false;   /* a fila tem aba própria (e só gestão vê) */
+      var lead = c.lead_id ? leads[c.lead_id] : null;
+      if (f === "minhas" && convOwnerId(c, lead) !== me) return false;
+      if (f === "naolidas" && !c.unread) return false;
+      if (f === "aguardando" && !isWaiting(c)) return false;
+      return matchesQuery(q, [convTitle(c, lead), c.phone, c.preview]);
+    });
+  }
+  function groupByDay(msgs, now) {
+    var out = [], last = "";
+    (msgs || []).forEach(function (m) {
+      var k = dayKey(m.created_at);
+      if (k !== last) { out.push({ type: "day", key: k, label: fmtDayLabel(m.created_at, now) }); last = k; }
+      out.push({ type: "msg", msg: m });
+    });
+    return out;
+  }
+  var STATUS_LABEL = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou", queued: "na fila" };
+  function tickFor(m) {
+    if (!m || m.direction !== "out") return { mark: "", label: "" };
+    var mark = { sent: "✓", delivered: "✓✓", read: "✓✓", failed: "⚠", queued: "…" }[m.status] || "";
+    return { mark: mark, label: STATUS_LABEL[m.status] || "", read: m.status === "read", failed: m.status === "failed" };
+  }
+
+  /* ---------------- respostas rápidas ---------------- */
+  function autoTitle(body) {
+    var one = str(body).replace(/\{nome\}[,!]?\s*/gi, "").replace(/\s+/g, " ").trim();
+    one = one.replace(/^(oi|olá|ola|e aí|bom dia|boa tarde|boa noite)[,!.]?\s+(?=\S)/i, "");
+    var t = one.split(" ").slice(0, 5).join(" ");
+    t = truncate(t.replace(/[,;:!?.]+$/, ""), 40);
+    return t || "Resposta";
+  }
+  function truncateWords(s, n) {
+    s = str(s);
+    if (s.length <= n) return s;
+    var cut = s.slice(0, n - 1), sp = cut.lastIndexOf(" ");
+    if (sp >= Math.floor(n / 2)) cut = cut.slice(0, sp);
+    return cut.replace(/[\s,;:]+$/, "") + "…";
+  }
+  function quickLabel(q, clientName) {
+    var t = str(q && q.title).trim();
+    return t || truncateWords(fillName(str(q && q.body), clientName).replace(/\s+/g, " ").trim(), 32);
+  }
+  function validateQuick(input) {
+    var body = str(input && input.body).trim(), title = str(input && input.title).trim(), cat = str(input && input.category).trim();
+    if (!body) return { ok: false, error: "Escreva o texto da resposta antes de salvar." };
+    if (body.length > QUICK_BODY_MAX) return { ok: false, error: "O texto passou de " + QUICK_BODY_MAX.toLocaleString("pt-BR") + " caracteres." };
+    if (!title) title = autoTitle(body);
+    if (title.length > QUICK_TITLE_MAX) return { ok: false, error: "O título passou de " + QUICK_TITLE_MAX + " caracteres." };
+    if (!cat) cat = "Geral";
+    if (cat.length > QUICK_CATEGORY_MAX) return { ok: false, error: "O nome do grupo passou de " + QUICK_CATEGORY_MAX + " caracteres." };
+    return { ok: true, title: title, body: body, category: cat };
+  }
+  /* quem pode mexer em cada resposta (o banco confere de novo): equipe = owner_id nulo */
+  function canEditQuick(q, me, caps) {
+    if (!q || !me || !caps || !caps.allowed) return false;
+    if (q.owner_id == null) return !!caps.editTeamQuick;
+    return q.owner_id === me.id;
+  }
+  function groupQuick(list) {
+    var map = {}, order = [];
+    (list || []).forEach(function (q) {
+      var c = str(q.category).trim() || "Geral";
+      if (!map[c]) { map[c] = []; order.push(c); }
+      map[c].push(q);
+    });
+    order.sort(function (a, b) {
+      var ra = QUICK_GROUPS.indexOf(a), rb = QUICK_GROUPS.indexOf(b);
+      ra = ra < 0 ? QUICK_GROUPS.length : ra; rb = rb < 0 ? QUICK_GROUPS.length : rb;
+      return ra - rb || a.localeCompare(b, "pt-BR");
+    });
+    function sortKey(q) { return (str(q.title).trim() || autoTitle(q.body)).toLowerCase(); }
+    order.forEach(function (c) { map[c].sort(function (a, b) { return sortKey(a).localeCompare(sortKey(b), "pt-BR"); }); });
+    return order.map(function (c) { return { category: c, items: map[c] }; });
+  }
+
+  /* ---------------- follow-ups ---------------- */
+  function followupBucket(dueIso, now) {
+    var t = Date.parse(dueIso), n = now == null ? Date.now() : now;
+    if (!isFinite(t)) return "later";
+    if (t < n) return "overdue";
+    var diff = dayDiff(t, n);
+    return diff <= 0 ? "today" : diff === 1 ? "tomorrow" : "later";
+  }
+  var BUCKET_LABEL = { overdue: "Atrasados", today: "Hoje", tomorrow: "Amanhã", later: "Próximos dias" };
+  function groupFollowups(list, now) {
+    var order = ["overdue", "today", "tomorrow", "later"], map = { overdue: [], today: [], tomorrow: [], later: [] };
+    (list || []).forEach(function (f) { map[followupBucket(f.due_at, now)].push(f); });
+    return order.filter(function (k) { return map[k].length; }).map(function (k) {
+      map[k].sort(function (a, b) { return Date.parse(a.due_at) - Date.parse(b.due_at); });
+      return { key: k, label: BUCKET_LABEL[k], items: map[k] };
+    });
+  }
+  function combineDateTime(dateStr, timeStr) {
+    var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(dateStr).trim()), tm = /^(\d{2}):(\d{2})$/.exec(str(timeStr).trim());
+    if (!dm || !tm) return null;
+    var y = +dm[1], mo = +dm[2], d = +dm[3], h = +tm[1], mi = +tm[2];
+    var date = new Date(y, mo - 1, d, h, mi, 0, 0);
+    if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d || h > 23 || mi > 59) return null;
+    return date.toISOString();
+  }
+  function atLocal(now, plusDays, hour, minute) {
+    var d = new Date(now); d.setDate(d.getDate() + plusDays); d.setHours(hour, minute || 0, 0, 0); return d.getTime();
+  }
+  function followupPresets(now) {
+    var n = now == null ? Date.now() : now, out = [];
+    var inHour = Math.ceil((n + 3600000) / 300000) * 300000;
+    out.push({ id: "plus1h", label: "Em 1 hora", at: inHour });
+    if (n < atLocal(n, 0, 15, 30)) out.push({ id: "today16", label: "Hoje 16h", at: atLocal(n, 0, 16) });
+    out.push({ id: "tomorrow9", label: "Amanhã 9h", at: atLocal(n, 1, 9) });
+    out.push({ id: "plus3d10", label: "Em 3 dias", at: atLocal(n, 3, 10) });
+    return out.map(function (p) { return { id: p.id, label: p.label, iso: new Date(p.at).toISOString() }; });
+  }
+  function toLocalInputs(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return { date: "", time: "" };
+    return { date: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()), time: pad2(d.getHours()) + ":" + pad2(d.getMinutes()) };
+  }
+
+  /* ---------------- busca de leads (valor seguro para o filtro .or do PostgREST) ---------------- */
+  function leadSearchFilter(q) {
+    var t = str(q).normalize("NFC").replace(/[^\p{L}\p{N}\s@+_.-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (t.length < 2) return "";
+    var d = digits(t);
+    var parts = ["name.ilike.%" + t + "%", "email.ilike.%" + t + "%"];
+    if (d.length >= 3) parts.push("phone_number.ilike.%" + d + "%");
+    return parts.join(",");
+  }
+
+  return {
+    WAIT_GOAL_MIN: WAIT_GOAL_MIN, WAIT_RED_MIN: WAIT_RED_MIN, QUICK_TITLE_MAX: QUICK_TITLE_MAX, QUICK_BODY_MAX: QUICK_BODY_MAX,
+    QUICK_GROUPS: QUICK_GROUPS, FOLLOWUP_KINDS: FOLLOWUP_KINDS, REMIND_OPTIONS: REMIND_OPTIONS, APP_ROLES: APP_ROLES,
+    norm: norm, digits: digits, truncate: truncate, matchesQuery: matchesQuery,
+    capsFor: capsFor, firstName: firstName, fillName: fillName, insertAtCaret: insertAtCaret,
+    leadDigits: leadDigits, waLink: waLink, telLink: telLink, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
+    dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
+    isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, convOwnerId: convOwnerId,
+    convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,
+    autoTitle: autoTitle, quickLabel: quickLabel, validateQuick: validateQuick, canEditQuick: canEditQuick, groupQuick: groupQuick,
+    followupBucket: followupBucket, groupFollowups: groupFollowups, combineDateTime: combineDateTime, followupPresets: followupPresets,
+    toLocalInputs: toLocalInputs, leadSearchFilter: leadSearchFilter
+  };
+});

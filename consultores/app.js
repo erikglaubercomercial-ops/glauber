@@ -1,0 +1,997 @@
+/* ============================================================
+   APP DOS CONSULTORES — telas e dados (fase 1).
+   Usa o mesmo Supabase do CRM (config.js + auth.js). QUEM DECIDE O QUE CADA PESSOA VÊ E FAZ É O BANCO (RLS e funções wa_*):
+   aqui a tela só mostra ou esconde botões conforme o cargo; nenhum dado de outra pessoa chega ao aparelho do consultor.
+   Texto de cliente e de colega NUNCA vira HTML: tudo entra na tela por textContent (função h()).
+   Fase 1: ler conversas, anotar, follow-ups, leads, respostas rápidas, fila (gestão). O ENVIO pelo número oficial depende da função
+   de envio da Meta (ainda não existe no CRM): enquanto SEND_ENABLED for false o botão de enviar só explica isso.
+   ============================================================ */
+(function () {
+  "use strict";
+  var C = window.ConsultoresCore;
+
+  var SEND_ENABLED = false;
+  var POLL_LIST_MS = 20000, POLL_CHAT_MS = 8000, FOLLOWUP_EVERY = 3, LEADS_PAGE = 40, MSG_LIMIT = 200, IDS_CHUNK = 60;
+  var CONV_COLS = "id,phone,contact_name,lead_id,consultor_id,is_test,unread,preview,last_message_at,last_inbound_at,created_at";
+  var LEAD_COLS = "id,name,phone,email,status,temperature,source,category,consultor_id,created_at,country_code,phone_ddd,phone_number,active";
+  var FU_COLS = "id,lead_id,kind,note,due_at,remind_minutes,snoozed_until,done,consultor_id,created_by";
+
+  /* ---------------- estado ---------------- */
+  var S = freshState();
+  function freshState() {
+    return {
+      me: null, caps: null, tab: "conversas",
+      stages: {}, stageList: [],
+      convs: [], convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
+      leadsById: {}, dealsByLead: {}, leadsStamp: 0,
+      profiles: [], profilesById: {}, team: [],
+      quick: [], quickLoaded: false, quickError: false, quickForm: null, quickDeleteId: null,
+      followups: [], fuLoaded: false, fuError: false, fuScope: "mine", fuResched: null,
+      leads: { items: [], q: "", filter: "todos", loaded: false, loading: false, done: false, error: false },
+      chat: { id: null, token: 0, msgs: [], sig: "", loaded: false, error: false, mode: "reply", stick: true, newBelow: false },
+      drafts: {}, tickN: 0, busy: {}, timers: {}
+    };
+  }
+
+  /* ---------------- DOM ---------------- */
+  function $(id) { return document.getElementById(id); }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  var PROPS = { value: 1, checked: 1, disabled: 1, hidden: 1, selected: 1 };
+  function append(el, kid) {
+    if (kid == null || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(function (k) { append(el, k); }); return; }
+    el.appendChild(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    if (props) Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v == null || v === false) return;
+      if (k === "class") el.className = v;
+      else if (k.slice(0, 2) === "on" && typeof v === "function") el.addEventListener(k.slice(2), v);
+      else if (PROPS[k]) el[k] = v;
+      else el.setAttribute(k, v === true ? "" : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function ic(name) {
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), u = document.createElementNS(ns, "use");
+    s.setAttribute("class", "ic"); u.setAttribute("href", "#i-" + name); s.appendChild(u); return s;
+  }
+  function avatar(name, size) {
+    var el = h("span", { class: "avatar" + (size ? " " + size : ""), "aria-hidden": "true" }, C.initials(name));
+    el.style.background = C.colorFor(name); return el;
+  }
+  function tag(text, cls) { return h("span", { class: "tag" + (cls ? " " + cls : "") }, text); }
+  function isNarrow() { return window.matchMedia("(max-width: 899px)").matches; }
+  function now() { return Date.now(); }
+  function logErr(what, e) { console.warn("[consultores] " + what + ":", (e && (e.code || e.message)) || e); }
+
+  var toastTimer = 0;
+  function hideToast() { $("toast").classList.remove("show"); }
+  function toast(msg, o) {
+    o = o || {};
+    var t = $("toast"); clear(t); t.appendChild(document.createTextNode(msg));
+    if (o.action) t.appendChild(h("button", { type: "button", onclick: function () { hideToast(); o.action.fn(); } }, o.action.label));
+    t.classList.toggle("error", !!o.error); t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, o.ms || (o.action ? 7000 : o.error ? 5000 : 3200));
+  }
+
+  /* ---------------- acesso ao banco ---------------- */
+  function fail(what, error) { var e = new Error(what + (error && error.message ? ": " + error.message : "")); e.code = error && error.code; e.detail = error; return e; }
+  function must(promise, what) {
+    return Promise.resolve(promise).then(function (r) { if (r && r.error) throw fail(what, r.error); return r ? r.data : null; });
+  }
+  function chunks(arr, n) { var out = []; for (var i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
+  function uniq(arr) { var seen = {}; return arr.filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }); }
+
+  function loadStages() {
+    return must(supabase.from("pipeline_stages").select("id,label,position,is_won,is_lost").order("position"), "etapas").then(function (rows) {
+      S.stageList = rows || []; S.stages = {}; S.stageList.forEach(function (r) { S.stages[r.id] = r; });
+    });
+  }
+  function loadProfiles() {
+    return must(supabase.from("profiles").select("id,name,role,active,secondary_role").limit(300), "equipe").then(function (rows) {
+      S.profiles = rows || []; S.profilesById = {}; S.profiles.forEach(function (p) { S.profilesById[p.id] = p; });
+      S.team = S.profiles.filter(function (p) { return p.active && C.APP_ROLES.indexOf(p.role) >= 0; })
+        .sort(function (a, b) { return a.name.localeCompare(b.name, "pt-BR"); });
+    });
+  }
+  function nameOf(id, fallback) { var p = id && S.profilesById[id]; return p ? p.name : (fallback || ""); }
+
+  function ensureLeads(ids, force) {
+    var need = uniq(ids).filter(function (id) { return force || !S.leadsById[id]; });
+    if (!need.length) return Promise.resolve();
+    return Promise.all(chunks(need, IDS_CHUNK).map(function (part) {
+      return must(supabase.from("leads").select(LEAD_COLS).in("id", part), "leads").then(function (rows) {
+        (rows || []).forEach(function (l) { S.leadsById[l.id] = l; });
+      }).then(function () {
+        return must(supabase.from("deals").select("id,lead_id,stage,first_interaction_at,created_at").in("lead_id", part).order("created_at", { ascending: false }), "etapas dos leads");
+      }).then(function (deals) {
+        part.forEach(function (id) { delete S.dealsByLead[id]; });
+        (deals || []).forEach(function (d) { if (!S.dealsByLead[d.lead_id]) S.dealsByLead[d.lead_id] = d; });
+      });
+    }));
+  }
+  function stageLabel(lead) {
+    if (!lead) return "";
+    var d = S.dealsByLead[lead.id], st = d && S.stages[d.stage];
+    return st ? st.label : (lead.status || "");
+  }
+
+  /* ---------------- conversas ---------------- */
+  function findConv(id) { for (var i = 0; i < S.convs.length; i++) if (S.convs[i].id === id) return S.convs[i]; return null; }
+  function convLead(c) { return c && c.lead_id ? S.leadsById[c.lead_id] || null : null; }
+  function ownerOf(c) { return C.convOwnerId(c, convLead(c)); }
+  function myConvs() { return S.convs.filter(function (c) { return !C.isQueueConv(c); }); }
+  function queueConvs() { return S.convs.filter(C.isQueueConv); }
+
+  function refreshConvs(o) {
+    o = o || {};
+    return must(supabase.from("wa_conversations").select(CONV_COLS).order("last_message_at", { ascending: false }).limit(200), "conversas").then(function (rows) {
+      var prev = {}; S.convs.forEach(function (c) { prev[c.id] = c; });
+      var first = !S.convsLoaded;
+      S.convs = rows || []; S.convsLoaded = true; S.convsError = false;
+      var stale = now() - S.leadsStamp > 300000;
+      var leadIds = S.convs.map(function (c) { return c.lead_id; });
+      return ensureLeads(leadIds, stale).then(function () {
+        if (stale) S.leadsStamp = now();
+        if (!first && !o.silent) announceNew(prev);
+        renderConvChips(); renderConvList(); renderQueue(); renderTeam(); updateBadges();
+        if (S.chat.id) {
+          var open = findConv(S.chat.id);
+          if (!open) { toast("Esta conversa saiu da sua lista."); closeChat(); }
+          else { renderChatHead(); if (open.unread && !document.hidden) markRead(open.id); }
+        }
+      });
+    }).catch(function (e) {
+      logErr("conversas", e); S.convsError = true; renderConvList(); renderQueue();
+      if (o.manual) toast("Não consegui atualizar as conversas.", { error: true });
+      throw e;
+    });
+  }
+  /* aviso de mensagem nova enquanto o app está aberto (aviso com o app fechado depende do push, fase 2) */
+  function announceNew(prev) {
+    var news = S.convs.filter(function (c) {
+      var p = prev[c.id]; if (!c.last_inbound_at || c.id === S.chat.id) return false;
+      if (p ? c.last_inbound_at === p.last_inbound_at : false) return false;
+      if (!p && now() - Date.parse(c.last_inbound_at) > 120000) return false;
+      return C.isQueueConv(c) ? S.caps.viewAll : ownerOf(c) === S.me.id;
+    });
+    if (!news.length) return;
+    var c = news[0], title = C.convTitle(c, convLead(c));
+    toast(news.length > 1 ? news.length + " conversas com mensagem nova." : (C.isQueueConv(c) ? "Nova conversa na fila: " : "Mensagem nova de ") + title,
+      { action: { label: "Abrir", fn: function () { switchTab(C.isQueueConv(c) ? "fila" : "conversas"); openChat(c.id); } }, ms: 6000 });
+  }
+  function badgeUnread() {
+    return S.convs.filter(function (c) { return c.unread && !C.isQueueConv(c) && (!S.caps.viewAll || ownerOf(c) === S.me.id); }).length;
+  }
+  function myFollowups() { return S.followups.filter(function (f) { return (f.consultor_id || f.created_by) === S.me.id; }); }
+  function overdueCount() { return myFollowups().filter(function (f) { return C.followupBucket(f.due_at, now()) === "overdue"; }).length; }
+  function updateBadges() {
+    var n = badgeUnread(), qn = S.caps && S.caps.viewAll ? queueConvs().length : 0, fo = overdueCount();
+    setBadge("conversas", n, ""); setBadge("followups", fo, "red"); setBadge("fila", qn, "");
+    document.title = (n ? "(" + n + ") " : "") + "Peregrinos · Consultores";
+    try { if (navigator.setAppBadge) { if (n) navigator.setAppBadge(n); else navigator.clearAppBadge(); } } catch (e) { /* sem suporte */ }
+  }
+  function setBadge(tab, n, cls) {
+    var b = document.querySelector('#bottomNav [data-tab="' + tab + '"] .badge'); if (!b) return;
+    b.hidden = !n; b.textContent = n > 99 ? "99+" : String(n); b.className = "badge" + (cls ? " " + cls : "");
+  }
+
+  function renderConvChips() {
+    var box = $("convChips"); clear(box);
+    var list = myConvs();
+    var counts = {
+      todas: list.length,
+      minhas: list.filter(function (c) { return ownerOf(c) === S.me.id; }).length,
+      naolidas: list.filter(function (c) { return c.unread; }).length,
+      aguardando: list.filter(C.isWaiting).length
+    };
+    var defs = [["todas", "Todas"]].concat(S.caps.viewAll ? [["minhas", "Minhas"]] : []).concat([["naolidas", "Não lidas"], ["aguardando", "Aguardando"]]);
+    defs.forEach(function (d) {
+      box.appendChild(h("button", { type: "button", class: "chip", "aria-pressed": S.convFilter === d[0] ? "true" : "false", onclick: function () { S.convFilter = d[0]; renderConvChips(); renderConvList(); } },
+        d[1], counts[d[0]] ? h("span", { class: "n" }, counts[d[0]]) : null));
+    });
+  }
+  function stateBox(title, text, btn) {
+    return h("div", { class: "state-box" }, h("b", null, title), text, btn ? h("div", null, btn) : null);
+  }
+  function loadingLines(n) { var f = document.createDocumentFragment(); for (var i = 0; i < n; i++) f.appendChild(h("div", { class: "load-line" })); return f; }
+  function retryBtn(fn) { return h("button", { class: "btn btn-azul btn-sm", type: "button", onclick: fn }, "Tentar de novo"); }
+
+  function convItem(c) {
+    var lead = convLead(c), title = C.convTitle(c, lead), wmin = C.waitingMinutes(c, now()), owner = ownerOf(c), stage = stageLabel(lead);
+    var meta = [];
+    if (stage) meta.push(tag(stage, "stage"));
+    if (S.caps.viewAll && !C.isQueueConv(c)) meta.push(tag(owner ? (owner === S.me.id ? "Minha" : nameOf(owner, "Outro consultor")) : "Sem consultor", owner === S.me.id ? "mine" : ""));
+    if (wmin != null) meta.push(tag("esperando há " + C.fmtDuration(wmin), C.waitLevel(wmin)));
+    if (c.is_test) meta.push(tag("teste"));
+    var el = h("button", { type: "button", class: "list-item" + (S.chat.id === c.id ? " selected" : ""), "data-conv": c.id, onclick: function () { openChat(c.id); } },
+      avatar(title),
+      h("span", { class: "li-main" },
+        h("span", { class: "li-top" }, h("span", { class: "li-name" }, title), h("span", { class: "li-time" + (c.unread ? " unread" : "") }, C.fmtListTime(c.last_message_at, now()))),
+        h("span", { class: "li-prev" }, c.preview || "…"),
+        meta.length ? h("span", { class: "li-meta" }, meta) : null),
+      c.unread ? h("span", { class: "dot", role: "img", "aria-label": "não lida" }) : null);
+    return el;
+  }
+  function renderConvList() {
+    var body = $("convBody"), top = body.scrollTop; clear(body);
+    if (!S.convsLoaded) { body.appendChild(S.convsError ? stateBox("Não consegui carregar as conversas", "Confira a conexão e tente de novo.", retryBtn(function () { refreshConvs({ manual: true }).catch(function () {}); })) : loadingLines(5)); return; }
+    var items = C.filterConvs(S.convs, { filter: S.convFilter, q: S.convQuery, leadsById: S.leadsById, meId: S.me.id });
+    if (!items.length) {
+      var searching = !!S.convQuery.trim(), filtered = S.convFilter !== "todas";
+      body.appendChild(searching ? stateBox("Nada encontrado", "Nenhuma conversa combina com a busca.")
+        : filtered ? stateBox("Nenhuma conversa aqui", "Troque o filtro para ver as outras.")
+        : S.caps.viewAll ? stateBox("Nenhuma conversa ainda", "Quando um cliente chamar no WhatsApp oficial, a conversa aparece aqui.")
+        : stateBox("Nenhuma conversa atribuída a você", "Quando a gestão passar um lead para você, ele aparece aqui, já com o histórico."));
+    } else items.forEach(function (c) { body.appendChild(convItem(c)); });
+    body.scrollTop = top;
+  }
+
+  /* ---------------- mensagens ---------------- */
+  function msgSender(m) { return nameOf(m.sent_by, "Peregrinos"); }
+  function bubble(m) {
+    var when = C.fmtClock(m.created_at);
+    if (m.direction === "note") return h("div", { class: "note-msg" }, h("small", null, "Nota interna · " + nameOf(m.sent_by, "equipe") + " · " + when), m.body);
+    var out = m.direction === "out", tk = C.tickFor(m);
+    return h("div", { class: "bubble " + (out ? "out" : "in") },
+      out ? h("span", { class: "sender" }, msgSender(m) + " · Peregrinos") : null,
+      m.body || "[" + (m.msg_type || "mensagem") + "]",
+      h("span", { class: "meta" }, when, tk.mark ? h("span", { class: tk.read ? "read" : tk.failed ? "failed" : "", title: tk.label, "aria-label": tk.label }, tk.mark) : null));
+  }
+  function renderMessages(initial, grew) {
+    var box = $("messages"), ch = S.chat;
+    var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90, prevTop = box.scrollTop;
+    clear(box);
+    if (ch.error && !ch.msgs.length) { box.appendChild(h("div", { class: "messages-empty" }, "Não consegui carregar as mensagens.", h("div", null, retryBtn(function () { refreshMessages(true); })))); return; }
+    if (!ch.loaded) { box.appendChild(loadingLines(3)); return; }
+    if (!ch.msgs.length) { box.appendChild(h("div", { class: "messages-empty" }, "Ainda não há mensagens nesta conversa.")); return; }
+    C.groupByDay(ch.msgs, now()).forEach(function (it) {
+      box.appendChild(it.type === "day" ? h("div", { class: "day-sep" }, it.label) : bubble(it.msg));
+    });
+    if (initial || ch.stick || nearBottom) { box.scrollTop = box.scrollHeight; ch.newBelow = false; }
+    else { box.scrollTop = prevTop; if (grew) ch.newBelow = true; }
+    $("jumpBottom").hidden = !ch.newBelow;
+  }
+  function refreshMessages(initial) {
+    var id = S.chat.id, tok = S.chat.token; if (!id) return Promise.resolve();
+    return must(supabase.from("wa_messages").select("id,direction,body,msg_type,status,sent_by,created_at").eq("conversation_id", id)
+      .order("created_at", { ascending: false }).limit(MSG_LIMIT), "mensagens").then(function (rows) {
+      if (S.chat.token !== tok) return;
+      rows = (rows || []).slice().reverse();
+      var sig = rows.map(function (m) { return m.id + m.status; }).join("|"), grew = rows.length > S.chat.msgs.length;
+      S.chat.loaded = true; S.chat.error = false;
+      if (initial || sig !== S.chat.sig) {
+        S.chat.msgs = rows; S.chat.sig = sig; renderMessages(initial, grew);
+        var last = rows[rows.length - 1];
+        if (!initial && grew && last && last.direction === "in") markRead(id, true);
+      }
+    }).catch(function (e) {
+      if (S.chat.token !== tok) return;
+      logErr("mensagens", e);
+      if (initial) { S.chat.error = true; S.chat.loaded = true; renderMessages(true); }
+    });
+  }
+  function markRead(id, force) {
+    var c = findConv(id); if (!c || (!c.unread && !force)) return;
+    var owner = ownerOf(c); if (owner && owner !== S.me.id) return;   /* só quem é dono (ou a fila) marca como lida */
+    c.unread = false; renderConvList(); renderConvChips(); updateBadges();
+    supabase.rpc("wa_mark_read", { p_conv: id }).then(function (r) { if (r && r.error) logErr("marcar como lida", r.error); });
+  }
+
+  /* ---------------- conversa aberta ---------------- */
+  function chatTitle(c) { return C.convTitle(c, convLead(c)); }
+  function renderChatHead() {
+    var c = findConv(S.chat.id); if (!c) return;
+    var lead = convLead(c), title = chatTitle(c), owner = ownerOf(c), queue = C.isQueueConv(c);
+    var a = $("chatAvatar"); a.textContent = C.initials(title); a.style.background = C.colorFor(title);
+    $("chatName").textContent = title;
+    var sub = [C.fmtPhone(c.phone), stageLabel(lead)];
+    if (S.caps.viewAll) sub.push(queue ? "sem consultor" : (owner ? (owner === S.me.id ? "com você" : "com " + nameOf(owner, "outro consultor")) : ""));
+    $("chatSub").textContent = sub.filter(Boolean).join(" · ");
+    $("chatAssign").hidden = !(queue && S.caps.assign);
+    var note = $("chatNote");
+    if (!SEND_ENABLED) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
+    else note.hidden = true;
+  }
+  function openChat(id) {
+    var c = findConv(id); if (!c) return Promise.resolve();
+    saveDraft();
+    var narrow = isNarrow(), wasOpen = !!S.chat.id;
+    S.chat = { id: id, token: S.chat.token + 1, msgs: [], sig: "", loaded: false, error: false, mode: "reply", stick: true, newBelow: false };
+    $("chat").hidden = false; $("detailEmpty").hidden = true; document.body.classList.add("chat-open");
+    if (narrow && !wasOpen) {
+      if (history.state && history.state.s) history.replaceState({ c: 1 }, ""); else history.pushState({ c: 1 }, "");
+    }
+    renderChatHead(); setMode("reply"); $("composerInput").value = S.drafts[id] || ""; autosize();
+    $("jumpBottom").hidden = true; renderQuickBar(); renderMessages(true); renderConvList();
+    var p = refreshMessages(true); markRead(id);
+    return p;
+  }
+  function saveDraft() { var id = S.chat.id; if (id && S.chat.mode === "reply") S.drafts[id] = $("composerInput").value; }
+  function closeChat() {
+    if (!S.chat.id) return;
+    if (isNarrow() && history.state && history.state.c) { history.back(); return; }
+    doCloseChat();
+  }
+  function doCloseChat() {
+    saveDraft(); S.chat.id = null; S.chat.token++;
+    $("chat").hidden = true; $("detailEmpty").hidden = false; document.body.classList.remove("chat-open");
+    renderConvList();
+  }
+  function setMode(mode) {
+    S.chat.mode = mode; var note = mode === "note", comp = $("composer"), t = $("noteToggle"), send = $("sendBtn");
+    comp.classList.toggle("is-note", note); t.setAttribute("aria-pressed", note ? "true" : "false");
+    $("composerInput").placeholder = note ? "Nota interna (o cliente não vê)…" : "Escreva como Peregrinos…";
+    $("composerInput").setAttribute("aria-label", note ? "Nota interna" : "Mensagem para o cliente");
+    send.setAttribute("aria-label", note ? "Salvar nota interna" : "Enviar mensagem");
+    send.setAttribute("aria-disabled", !note && !SEND_ENABLED ? "true" : "false");
+    send.replaceChild(ic(note ? "check" : "send"), send.firstChild);
+  }
+  function autosize() { var ta = $("composerInput"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 128) + "px"; }
+  function submitComposer(e) {
+    e.preventDefault();
+    var ta = $("composerInput"), text = ta.value.trim(), c = findConv(S.chat.id); if (!c) return;
+    if (S.chat.mode === "note") {
+      if (!text) { toast("Escreva a nota antes de salvar."); return; }
+      var btn = $("sendBtn"); btn.disabled = true;
+      supabase.rpc("wa_add_note", { p_conv: c.id, p_body: text }).then(function (r) {
+        if (r.error) throw fail("nota", r.error);
+        ta.value = ""; autosize(); S.chat.stick = true; toast("Nota salva na conversa."); return refreshMessages(false);
+      }).catch(function (err) { logErr("nota", err); toast("Não consegui salvar a nota. Tente de novo.", { error: true }); })
+        .then(function () { btn.disabled = false; });
+      return;
+    }
+    if (!SEND_ENABLED) {
+      toast("O envio pelo WhatsApp oficial ainda não está ligado. Use a nota interna ou agende um follow-up.", { ms: 5200 });
+      return;
+    }
+  }
+
+  /* ---------------- respostas rápidas ---------------- */
+  function clientName() { var c = findConv(S.chat.id); return c ? C.convNameForTemplate(c, convLead(c)) : ""; }
+  function visibleQuick() { return S.quick.filter(function (q) { return q.owner_id == null || q.owner_id === S.me.id; }); }
+  function loadQuick() {
+    return must(supabase.from("wa_quick_replies").select("id,owner_id,category,title,body,updated_at").order("category").order("title"), "respostas rápidas").then(function (rows) {
+      S.quick = rows || []; S.quickLoaded = true; S.quickError = false; renderQuickBar();
+    }, function (e) { S.quickError = true; renderQuickBar(); throw e; });
+  }
+  function renderQuickBar() {
+    var bar = $("quickBar"); clear(bar);
+    var name = clientName(), list = [];
+    C.groupQuick(visibleQuick()).forEach(function (g) { list = list.concat(g.items); });
+    if (!S.quickLoaded) {
+      bar.appendChild(S.quickError
+        ? h("button", { type: "button", class: "dashed", onclick: function () { S.quickError = false; renderQuickBar(); loadQuick().catch(function () {}); } }, "Não consegui carregar as respostas. Toque para tentar de novo.")
+        : h("button", { type: "button", class: "dashed", disabled: true }, "Carregando respostas…"));
+      return;
+    }
+    if (!list.length) { bar.appendChild(h("button", { type: "button", class: "dashed", onclick: openQuickSheet }, "Sem respostas rápidas. Toque nos três pontinhos para criar.")); return; }
+    list.forEach(function (q) {
+      bar.appendChild(h("button", { type: "button", role: "listitem", title: C.fillName(q.body, name), onclick: function () { pickQuick(q); } }, C.quickLabel(q, name)));
+    });
+  }
+  function pickQuick(q) {
+    var ta = $("composerInput"), text = C.fillName(q.body, clientName());
+    if (S.chat.mode === "note" && !ta.value.trim()) setMode("reply");
+    ta.value = C.insertAtCaret(ta.value, text, ta.selectionStart, ta.selectionEnd);
+    autosize(); if (sheetState.open) closeSheet();
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  function openQuickSheet() {
+    S.quickForm = null; S.quickDeleteId = null;
+    openSheet({ key: "quick", title: "Respostas rápidas", render: renderQuickSheet });
+  }
+  function renderQuickSheet() {
+    var body = clear($("sheetBody")), name = clientName(), caps = S.caps;
+    setSheetText("Respostas rápidas", S.quickForm ? "" : (caps.editTeamQuick ? "Toque para colocar na caixa de mensagem. Você edita as da equipe e as suas." : "Toque para colocar na caixa de mensagem. As da equipe são editadas pela gestão; as suas você edita aqui."));
+    if (!S.quickLoaded) { body.appendChild(stateBox("Respostas rápidas indisponíveis", "Não consegui carregar a lista agora.", retryBtn(function () { S.quickError = false; loadQuick().then(renderQuickSheet, function () { toast("Ainda sem conexão com as respostas.", { error: true }); }); }))); return; }
+    if (S.quickForm) { body.appendChild(quickForm()); return; }
+    body.appendChild(h("div", { class: "quick-tools" },
+      h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: function () { S.quickForm = { id: null }; renderQuickSheet(); } }, ic("plus"), "Nova resposta"),
+      h("span", { class: "hint" }, "Escreva ", h("code", null, "{nome}"), " e ele vira o nome do cliente.")));
+    var groups = C.groupQuick(visibleQuick());
+    if (!groups.length) { body.appendChild(stateBox("Nenhuma resposta rápida", "Crie a primeira em “Nova resposta”. Ela aparece na linha do chat e nesta lista.")); return; }
+    groups.forEach(function (g) {
+      var box = h("div", { class: "quick-group" }, h("h3", null, g.category));
+      g.items.forEach(function (q) {
+        var label = C.quickLabel(q, name), text = C.fillName(q.body, name), editable = C.canEditQuick(q, S.me, caps);
+        if (S.quickDeleteId === q.id) {
+          box.appendChild(h("div", { class: "quick-item" }, h("div", { class: "quick-confirm", role: "alert" }, h("span", null, "Excluir “" + label + "”?"), h("span", { class: "spacer" }),
+            h("button", { class: "btn btn-danger btn-sm", type: "button", onclick: function () { deleteQuick(q); } }, "Excluir"),
+            h("button", { class: "btn btn-sm", type: "button", onclick: function () { S.quickDeleteId = null; renderQuickSheet(); } }, "Cancelar"))));
+          return;
+        }
+        box.appendChild(h("div", { class: "quick-item" },
+          h("button", { class: "quick-use", type: "button", onclick: function () { pickQuick(q); } },
+            h("b", null, label, q.owner_id ? tag("só minha") : null), h("span", null, text)),
+          editable ? h("button", { class: "quick-icon", type: "button", "aria-label": "Editar resposta: " + label, title: "Editar", onclick: function () { S.quickForm = { id: q.id }; renderQuickSheet(); } }, ic("pencil")) : null,
+          editable ? h("button", { class: "quick-icon danger", type: "button", "aria-label": "Excluir resposta: " + label, title: "Excluir", onclick: function () { S.quickDeleteId = q.id; renderQuickSheet(); } }, ic("trash")) : null));
+      });
+      body.appendChild(box);
+    });
+  }
+  function quickForm() {
+    var editing = S.quickForm.id ? S.quick.filter(function (q) { return q.id === S.quickForm.id; })[0] : null, caps = S.caps;
+    var title = h("input", { type: "text", id: "qfTitle", maxlength: C.QUICK_TITLE_MAX, value: editing ? editing.title : "", placeholder: "Ex.: Boas-vindas (opcional)", autocomplete: "off" });
+    var text = h("textarea", { id: "qfText", rows: "5", maxlength: C.QUICK_BODY_MAX, placeholder: "Ex.: Oi, {nome}! Posso te mandar a proposta com os valores fechados?" });
+    text.value = editing ? editing.body : "";
+    var count = h("span", { class: "char-count" }, text.value.length + "/" + C.QUICK_BODY_MAX);
+    text.addEventListener("input", function () { count.textContent = text.value.length + "/" + C.QUICK_BODY_MAX; });
+    var cats = C.QUICK_GROUPS.slice(); visibleQuick().forEach(function (q) { if (q.category && cats.indexOf(q.category) < 0) cats.push(q.category); });
+    if (cats.indexOf("Geral") < 0) cats.push("Geral");
+    var cat = h("select", { id: "qfCat" }, cats.map(function (c) { return h("option", { value: c }, c); }));
+    cat.value = editing && editing.category ? editing.category : "Geral";
+    var scope = (editing ? editing.owner_id == null : false) ? "team" : (!editing && caps.editTeamQuick ? "team" : "me");
+    var scopeBox = null;
+    if (!editing && caps.editTeamQuick) {
+      var bTeam = h("button", { type: "button", "aria-pressed": scope === "team" ? "true" : "false" }, "Para a equipe"), bMe = h("button", { type: "button", "aria-pressed": scope === "me" ? "true" : "false" }, "Só para mim");
+      var setScope = function (s) { scope = s; bTeam.setAttribute("aria-pressed", s === "team" ? "true" : "false"); bMe.setAttribute("aria-pressed", s === "me" ? "true" : "false"); };
+      bTeam.addEventListener("click", function () { setScope("team"); }); bMe.addEventListener("click", function () { setScope("me"); });
+      scopeBox = h("div", { class: "field" }, h("span", { class: "field-label" }, "Quem pode usar"), h("div", { class: "seg" }, bTeam, bMe));
+    }
+    var err = h("div", { class: "form-alert error", role: "alert", hidden: true });
+    var saveBtn = h("button", { class: "btn btn-primary", type: "submit" }, editing ? "Salvar alterações" : "Criar resposta");
+    var form = h("form", { class: "quick-form", novalidate: true },
+      h("h3", null, editing ? "Editar resposta" : "Nova resposta rápida"),
+      h("div", { class: "field" }, h("label", { for: "qfText" }, "Texto"), text),
+      h("div", { class: "form-row" }, h("button", { class: "btn btn-sm", type: "button", onclick: function () {
+        var s = text.selectionStart, e = text.selectionEnd; if (typeof s !== "number") { s = e = text.value.length; }
+        text.value = text.value.slice(0, s) + "{nome}" + text.value.slice(e); text.setSelectionRange(s + 6, s + 6); text.focus(); text.dispatchEvent(new Event("input"));
+      } }, "Inserir {nome}"), count),
+      h("div", { class: "field" }, h("label", { for: "qfTitle" }, "Título do botão"), title),
+      h("div", { class: "field" }, h("label", { for: "qfCat" }, "Grupo"), cat),
+      scopeBox, err,
+      h("div", { class: "form-row" }, saveBtn, h("button", { class: "btn", type: "button", onclick: function () { S.quickForm = null; renderQuickSheet(); } }, "Cancelar")));
+    form.addEventListener("submit", function (e) {
+      e.preventDefault(); err.hidden = true;
+      var v = C.validateQuick({ title: title.value, body: text.value, category: cat.value });
+      if (!v.ok) { err.textContent = v.error; err.hidden = false; text.focus(); return; }
+      saveBtn.disabled = true;
+      var row = { title: v.title, body: v.body, category: v.category, updated_at: new Date().toISOString() }, op;
+      if (editing) op = supabase.from("wa_quick_replies").update(row).eq("id", editing.id);
+      else { row.owner_id = scope === "team" ? null : S.me.id; op = supabase.from("wa_quick_replies").insert(row); }
+      must(op, "salvar resposta").then(loadQuick).then(function () { S.quickForm = null; renderQuickSheet(); toast("Resposta salva."); })
+        .catch(function (e2) { logErr("salvar resposta", e2); err.textContent = "Não consegui salvar. Confira a conexão e tente de novo."; err.hidden = false; saveBtn.disabled = false; });
+    });
+    setTimeout(function () { text.focus(); }, 30);
+    return form;
+  }
+  function deleteQuick(q) {
+    must(supabase.from("wa_quick_replies").delete().eq("id", q.id), "excluir resposta").then(loadQuick).then(function () {
+      S.quickDeleteId = null; renderQuickSheet(); toast("Resposta excluída.");
+    }).catch(function (e) { logErr("excluir resposta", e); S.quickDeleteId = null; renderQuickSheet(); toast("Não consegui excluir. Tente de novo.", { error: true }); });
+  }
+
+  /* ---------------- folha de baixo ---------------- */
+  var sheetState = { open: false, key: "", pushed: false, opener: null };
+  function setSheetText(title, sub) {
+    $("sheetTitle").textContent = title; var p = $("sheetSub"); p.textContent = sub || ""; p.hidden = !sub;
+  }
+  function openSheet(o) {
+    sheetState.key = o.key || ""; setSheetText(o.title, o.sub); $("sheetBack").hidden = !o.back; $("sheetBack").onclick = o.back || null;
+    if (!sheetState.open) {
+      sheetState.open = true; sheetState.opener = document.activeElement;
+      $("sheetBackdrop").hidden = false; $("sheet").hidden = false;
+      try { history.pushState({ s: 1 }, ""); sheetState.pushed = true; } catch (e) { sheetState.pushed = false; }
+    }
+    clear($("sheetBody")); o.render($("sheetBody")); $("sheetBody").scrollTop = 0;
+    if (!o.keepFocus) $("sheet").focus();
+  }
+  function closeSheet(o) {
+    if (!sheetState.open) return;
+    sheetState.open = false; sheetState.key = ""; $("sheet").hidden = true; $("sheetBackdrop").hidden = true; clear($("sheetBody"));
+    var opener = sheetState.opener; sheetState.opener = null;
+    var viaPop = o && o.fromPop, keep = o && o.keepEntry;
+    if (sheetState.pushed && !viaPop && !keep) { sheetState.pushed = false; history.back(); } else sheetState.pushed = false;
+    if (opener && opener.focus && document.contains(opener) && !(o && o.noFocus)) { try { opener.focus(); } catch (e) { /* ignora */ } }
+  }
+  function trapTab(e) {
+    if (e.key !== "Tab" || !sheetState.open) return;
+    var f = [].slice.call($("sheet").querySelectorAll("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(function (x) { return !x.disabled && !x.hidden && x.offsetParent !== null; });
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1], active = document.activeElement;
+    if (e.shiftKey && (active === first || active === $("sheet"))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+  }
+
+  /* ---------------- lead ---------------- */
+  function leadDetail(id) {
+    return Promise.all([
+      must(supabase.from("leads").select(LEAD_COLS + ",pretende_vir,como_conheceu").eq("id", id).limit(1), "lead"),
+      must(supabase.from("deals").select("id,stage,first_interaction_at,created_at").eq("lead_id", id).order("created_at", { ascending: false }).limit(1), "negócio"),
+      must(supabase.from("lead_followups").select(FU_COLS).eq("lead_id", id).eq("done", false).order("due_at"), "follow-ups"),
+      must(supabase.from("lead_notes").select("id,author_name,body,created_at").eq("lead_id", id).order("created_at", { ascending: false }).limit(10), "anotações")
+    ]).then(function (r) { return { lead: r[0] && r[0][0], deal: r[1] && r[1][0], followups: r[2] || [], notes: r[3] || [] }; });
+  }
+  function openLeadSheet(id) {
+    var key = "lead:" + id;
+    openSheet({ key: key, title: "Lead", render: function (b) { b.appendChild(loadingLines(3)); } });
+    leadDetail(id).then(function (d) {
+      if (sheetState.key !== key) return;
+      if (!d.lead) { setSheetText("Lead", ""); clear($("sheetBody")).appendChild(stateBox("Lead não encontrado", "Ele pode ter sido removido ou não estar mais com você.")); return; }
+      S.leadsById[d.lead.id] = d.lead; if (d.deal) S.dealsByLead[d.lead.id] = d.deal;
+      renderLeadSheet(d);
+    }).catch(function (e) {
+      logErr("lead", e); if (sheetState.key !== key) return;
+      clear($("sheetBody")).appendChild(stateBox("Não consegui carregar o lead", "Confira a conexão e tente de novo.", retryBtn(function () { openLeadSheet(id); })));
+    });
+  }
+  function renderLeadSheet(d) {
+    var lead = d.lead, body = clear($("sheetBody")), top = 0, st = d.deal && S.stages[d.deal.stage], stage = st ? st.label : (lead.status || "");
+    var digits = C.leadDigits(lead), wa = C.waLink(digits), tel = C.telLink(digits), conv = null;
+    S.convs.forEach(function (c) { if (c.lead_id === lead.id) conv = c; });
+    var owner = lead.consultor_id;
+    setSheetText(lead.name, "");
+    body.appendChild(h("div", { class: "lead-head" }, avatar(lead.name, "lg"),
+      h("div", { class: "who" }, h("h3", null, lead.name), h("p", null, [lead.source, "entrou " + C.fmtDayLabel(lead.created_at, now()).toLowerCase()].filter(Boolean).join(" · ")))));
+    var tags = [stage ? tag(stage, "stage") : null, lead.temperature ? tag(lead.temperature) : null];
+    if (S.caps.viewAll) tags.push(tag(owner ? (owner === S.me.id ? "Com você" : "Com " + nameOf(owner, "outro consultor")) : "Sem consultor"));
+    body.appendChild(h("div", { class: "tag-row" }, tags));
+    var actions = [];
+    actions.push(wa ? h("a", { class: "btn btn-azul", href: wa, target: "_blank", rel: "noopener noreferrer", onclick: function () { markContacted(lead.id); } }, ic("chat"), "WhatsApp") : h("button", { class: "btn", type: "button", disabled: true }, ic("chat"), "Sem telefone"));
+    if (tel) actions.push(h("a", { class: "btn", href: tel }, ic("phone"), "Ligar"));
+    if (conv) actions.push(h("button", { class: "btn", type: "button", onclick: function () {
+      if (S.chat.id === conv.id) { closeSheet(); return; }
+      closeSheet(isNarrow() ? { keepEntry: true, noFocus: true } : { noFocus: true }); switchTab("conversas"); openChat(conv.id);
+    } }, ic("chat"), "Conversa"));
+    body.appendChild(h("div", { class: "sheet-section" }, h("div", { class: "row-actions" }, actions),
+      wa ? h("p", { class: "hint" }, "O botão WhatsApp abre o WhatsApp do seu celular, como no CRM do computador.") : null));
+    var kv = [["Telefone", lead.phone || C.fmtPhone(digits) || "—"], ["E-mail", lead.email || "—"], ["Categoria", lead.category || "—"], ["Pretende vir", lead.pretende_vir || "—"], ["Como conheceu", lead.como_conheceu || "—"]];
+    body.appendChild(h("div", { class: "sheet-section" }, h("dl", { class: "kv" }, kv.map(function (p) { return h("div", null, h("dt", null, p[0]), h("dd", null, p[1])); }))));
+    /* follow-ups do lead */
+    var fuBox = h("div", { class: "sheet-section" }, h("h3", null, "Follow-ups agendados",
+      h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: function () { openFollowupForm({ lead: lead, back: function () { openLeadSheet(lead.id); } }); } }, ic("plus"), "Agendar")));
+    if (!d.followups.length) fuBox.appendChild(h("p", { class: "hint" }, "Nenhum follow-up marcado para este lead."));
+    d.followups.forEach(function (f) {
+      var over = C.followupBucket(f.due_at, now()) === "overdue";
+      fuBox.appendChild(h("div", { class: "mini-fu" + (over ? " overdue" : "") }, h("span", { class: "when" }, C.fmtDateTime(f.due_at, now())), h("span", { class: "what" }, f.kind + (f.note ? " · " + f.note : "")),
+        h("button", { class: "btn btn-sm", type: "button", onclick: function () { completeFollowup(f.id, function () { openLeadSheet(lead.id); }); } }, "Concluir")));
+    });
+    body.appendChild(fuBox);
+    /* anotações */
+    var ta = h("textarea", { rows: "3", maxlength: "4000", placeholder: "Anotação visível só para a equipe…", "aria-label": "Nova anotação" });
+    var save = h("button", { class: "btn btn-azul btn-block", type: "button" }, "Salvar anotação");
+    save.addEventListener("click", function () {
+      var txt = ta.value.trim(); if (!txt) { toast("Escreva a anotação antes de salvar."); return; }
+      save.disabled = true;
+      must(supabase.from("lead_notes").insert({ lead_id: lead.id, author_name: S.me.name || "", body: txt }), "anotação").then(function () { toast("Anotação salva no CRM."); top = $("sheetBody").scrollTop; return leadDetail(lead.id); })
+        .then(function (nd) { if (sheetState.key === "lead:" + lead.id && nd.lead) { renderLeadSheet(nd); $("sheetBody").scrollTop = top; } })
+        .catch(function (e) { logErr("anotação", e); toast("Não consegui salvar a anotação.", { error: true }); save.disabled = false; });
+    });
+    var notes = h("div", { class: "sheet-section" }, h("h3", null, "Anotações"), h("div", { class: "field" }, ta), save);
+    d.notes.forEach(function (n) { notes.appendChild(h("div", { class: "note-card" }, n.body, h("small", null, (n.author_name || "equipe") + " · " + C.fmtDateTime(n.created_at, now())))); });
+    if (!d.notes.length) notes.appendChild(h("p", { class: "hint" }, "Nenhuma anotação ainda."));
+    body.appendChild(notes);
+  }
+  /* mesmo efeito do botão de WhatsApp do CRM no computador: lead novo vira "em contato", sai do rodízio e a 1ª interação fica registrada */
+  function markContacted(leadId) {
+    try {
+      supabase.rpc("rodizio_marcar_contato", { p_lead_id: leadId }).then(function (r) { if (r && r.error) logErr("rodízio", r.error); });
+      supabase.from("leads").update({ status: "Em contato", rotation_active: false }).eq("id", leadId).eq("status", "Novo").then(function (r) {
+        if (r && r.error) logErr("lead em contato", r.error);
+      });
+      supabase.from("deals").select("id,stage,first_interaction_at").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).then(function (r) {
+        var deal = r && r.data && r.data[0]; if (!deal) return;
+        var first = S.stageList[0], second = S.stages.contato || S.stageList[1], stamp = new Date().toISOString();
+        if (first && second && deal.stage === first.id && !second.is_won && !second.is_lost) {
+          return supabase.from("deals").update({ stage: second.id, first_interaction_at: deal.first_interaction_at || stamp }).eq("id", deal.id).eq("stage", first.id).then(function () { S.leadsStamp = 0; });
+        }
+        if (!deal.first_interaction_at) return supabase.from("deals").update({ first_interaction_at: stamp }).eq("id", deal.id).is("first_interaction_at", null);
+      }).catch(function (e) { logErr("negócio", e); });
+    } catch (e) { logErr("marcar contato", e); }
+  }
+
+  /* ---------------- follow-ups ---------------- */
+  function refreshFollowups() {
+    return must(supabase.from("lead_followups").select(FU_COLS).eq("done", false).order("due_at").limit(400), "follow-ups").then(function (rows) {
+      S.followups = rows || []; S.fuLoaded = true; S.fuError = false;
+      return ensureLeads(S.followups.map(function (f) { return f.lead_id; })).then(function () { renderFollowups(); renderTeam(); updateBadges(); });
+    }).catch(function (e) { logErr("follow-ups", e); S.fuError = true; renderFollowups(); throw e; });
+  }
+  function renderFuChips() {
+    var wrap = $("fuChipsWrap"), box = $("fuChips"); wrap.hidden = !S.caps.viewAll; clear(box);
+    if (!S.caps.viewAll) return;
+    [["mine", "Meus"], ["all", "Da equipe"]].forEach(function (d) {
+      box.appendChild(h("button", { type: "button", class: "chip", "aria-pressed": S.fuScope === d[0] ? "true" : "false", onclick: function () { S.fuScope = d[0]; renderFuChips(); renderFollowups(); } }, d[1]));
+    });
+  }
+  function renderFollowups() {
+    var body = $("fuBody"), top = body.scrollTop; clear(body);
+    if (!S.fuLoaded) { body.appendChild(S.fuError ? stateBox("Não consegui carregar os follow-ups", "Confira a conexão e tente de novo.", retryBtn(function () { refreshFollowups().catch(function () {}); })) : loadingLines(4)); return; }
+    var list = S.caps.viewAll && S.fuScope === "all" ? S.followups : myFollowups();
+    if (!list.length) { body.appendChild(stateBox("Nenhum follow-up pendente", "Ninguém esfria na caixa de entrada: agende o próximo passo de cada conversa no botão “Novo”.")); return; }
+    C.groupFollowups(list, now()).forEach(function (g) {
+      body.appendChild(h("div", { class: "group-head" + (g.key === "overdue" ? " late" : "") }, g.label + " (" + g.items.length + ")"));
+      g.items.forEach(function (f) { body.appendChild(followupItem(f, g.key)); });
+    });
+    body.scrollTop = top;
+  }
+  function followupItem(f, bucket) {
+    var lead = S.leadsById[f.lead_id], name = lead ? lead.name : "Lead", d = new Date(f.due_at);
+    var dayTxt = bucket === "later" || bucket === "overdue" ? C.fmtDateTime(f.due_at, now()).split(" · ")[0] : (bucket === "today" ? "hoje" : "amanhã");
+    var ownerName = S.caps.viewAll && S.fuScope === "all" ? nameOf(f.consultor_id || f.created_by, "") : "";
+    var item = h("div", { class: "fu-item" + (bucket === "overdue" ? " overdue" : "") },
+      h("div", { class: "fu-when" }, h("b", null, C.fmtClock(f.due_at)), h("span", null, dayTxt)),
+      h("div", { class: "fu-main" },
+        h("h3", null, h("button", { type: "button", onclick: function () { openLeadSheet(f.lead_id); } }, name)),
+        h("p", null, f.kind + (f.note ? " · " + f.note : "") + (ownerName ? " · " + ownerName : "")),
+        h("div", { class: "fu-actions" },
+          h("button", { class: "btn btn-azul btn-sm", type: "button", onclick: function () { completeFollowup(f.id); } }, ic("check"), "Concluir"),
+          h("button", { class: "btn btn-sm", type: "button", "aria-expanded": S.fuResched === f.id ? "true" : "false", onclick: function () { S.fuResched = S.fuResched === f.id ? null : f.id; renderFollowups(); } }, "Reagendar")),
+        S.fuResched === f.id ? h("div", { class: "reschedule" }, C.followupPresets(now()).map(function (p) {
+          return h("button", { class: "chip", type: "button", onclick: function () { rescheduleFollowup(f.id, p.iso, p.label); } }, p.label);
+        })) : null));
+    void d; return item;
+  }
+  function completeFollowup(id, then) {
+    must(supabase.from("lead_followups").update({ done: true, done_at: new Date().toISOString() }).eq("id", id), "concluir").then(function () {
+      S.followups = S.followups.filter(function (f) { return f.id !== id; }); renderFollowups(); renderTeam(); updateBadges();
+      toast("Follow-up concluído.", { action: { label: "Desfazer", fn: function () { undoFollowup(id); } } });
+      if (then) then();
+    }).catch(function (e) { logErr("concluir follow-up", e); toast("Não consegui concluir. Tente de novo.", { error: true }); });
+  }
+  function undoFollowup(id) {
+    must(supabase.from("lead_followups").update({ done: false, done_at: null }).eq("id", id), "desfazer").then(refreshFollowups).then(function () { toast("Follow-up voltou para a lista."); })
+      .catch(function (e) { logErr("desfazer follow-up", e); toast("Não consegui desfazer.", { error: true }); });
+  }
+  function rescheduleFollowup(id, iso, label) {
+    must(supabase.from("lead_followups").update({ due_at: iso, snoozed_until: null }).eq("id", id), "reagendar").then(function () {
+      S.fuResched = null; return refreshFollowups();
+    }).then(function () { toast("Follow-up reagendado: " + label.toLowerCase() + "."); })
+      .catch(function (e) { logErr("reagendar", e); toast("Não consegui reagendar.", { error: true }); });
+  }
+  function openFollowupForm(ctx) {
+    var lead = ctx.lead || null, chosen = lead, presets = C.followupPresets(now());
+    openSheet({ key: "followup", title: "Novo follow-up", back: ctx.back || null, keepFocus: false, render: function (body) {
+      var pickBox = h("div", { class: "field" });
+      var leadLabel = h("p", { class: "hint" });
+      function showChosen() { leadLabel.textContent = chosen ? "Lead: " + chosen.name : ""; }
+      if (!lead) {
+        var search = h("input", { type: "search", placeholder: "Buscar lead por nome, e-mail ou telefone", autocomplete: "off", "aria-label": "Buscar lead" }), results = h("div", { class: "pick-list", hidden: true }), tmr = 0;
+        search.addEventListener("input", function () {
+          clearTimeout(tmr); var f = C.leadSearchFilter(search.value);
+          if (!f) { results.hidden = true; return; }
+          tmr = setTimeout(function () {
+            must(supabase.from("leads").select(LEAD_COLS).eq("active", true).or(f).order("created_at", { ascending: false }).limit(8), "buscar leads").then(function (rows) {
+              clear(results); results.hidden = false;
+              if (!rows || !rows.length) { results.appendChild(h("div", { class: "pick-item" }, "Nenhum lead encontrado.")); return; }
+              rows.forEach(function (l) {
+                S.leadsById[l.id] = l;
+                results.appendChild(h("button", { class: "pick-item", type: "button", onclick: function () { chosen = l; showChosen(); results.hidden = true; search.value = l.name; } }, l.name, h("small", null, [l.source, C.fmtPhone(C.leadDigits(l))].filter(Boolean).join(" · "))));
+              });
+            }).catch(function (e) { logErr("buscar leads", e); });
+          }, 280);
+        });
+        pickBox.appendChild(h("label", { for: "fuLeadSearch" }, "Lead")); search.id = "fuLeadSearch"; pickBox.appendChild(search); pickBox.appendChild(results);
+      }
+      showChosen();
+      var date = h("input", { type: "date", id: "fuDate" }), time = h("input", { type: "time", id: "fuTime" });
+      function setWhen(iso) { var p = C.toLocalInputs(iso); date.value = p.date; time.value = p.time; }
+      var def = presets.filter(function (p) { return p.id === "tomorrow9"; })[0] || presets[0]; setWhen(def.iso);
+      var presetRow = h("div", { class: "preset-row" }, presets.map(function (p) { return h("button", { class: "chip", type: "button", onclick: function () { setWhen(p.iso); } }, p.label); }));
+      var kind = h("select", { id: "fuKind" }, C.FOLLOWUP_KINDS.map(function (k) { return h("option", { value: k }, k); }));
+      var remind = h("select", { id: "fuRemind" }, C.REMIND_OPTIONS.map(function (r) { return h("option", { value: r.min }, r.label); })); remind.value = "15";
+      var note = h("textarea", { id: "fuNote", rows: "2", maxlength: "500", placeholder: "O que combinar ou lembrar (opcional)" });
+      var err = h("div", { class: "form-alert error", role: "alert", hidden: true });
+      var save = h("button", { class: "btn btn-primary btn-block", type: "submit" }, "Agendar follow-up");
+      var form = h("form", { novalidate: true }, lead ? h("div", { class: "field" }, leadLabel) : [pickBox, leadLabel],
+        h("span", { class: "field-label" }, "Quando"), presetRow,
+        h("div", { class: "two-fields" }, h("div", { class: "field" }, h("label", { for: "fuDate" }, "Data"), date), h("div", { class: "field" }, h("label", { for: "fuTime" }, "Hora"), time)),
+        h("div", { class: "two-fields" }, h("div", { class: "field" }, h("label", { for: "fuKind" }, "Tipo"), kind), h("div", { class: "field" }, h("label", { for: "fuRemind" }, "Lembrete"), remind)),
+        h("div", { class: "field" }, h("label", { for: "fuNote" }, "Observação"), note), err, save);
+      form.addEventListener("submit", function (e) {
+        e.preventDefault(); err.hidden = true;
+        if (!chosen) { err.textContent = "Escolha o lead do follow-up."; err.hidden = false; return; }
+        var due = C.combineDateTime(date.value, time.value);
+        if (!due) { err.textContent = "Escolha a data e a hora."; err.hidden = false; return; }
+        save.disabled = true;
+        must(supabase.from("lead_followups").insert({ lead_id: chosen.id, kind: kind.value, note: note.value.trim(), due_at: due, remind_minutes: +remind.value || 0, consultor_id: chosen.consultor_id || S.me.id }), "agendar").then(function () {
+          toast("Follow-up agendado: " + C.fmtDateTime(due, now()) + "."); return refreshFollowups().catch(function () {});
+        }).then(function () { if (ctx.back) ctx.back(); else closeSheet(); })
+          .catch(function (e2) { logErr("agendar", e2); err.textContent = "Não consegui agendar. Confira a conexão e tente de novo."; err.hidden = false; save.disabled = false; });
+      });
+      body.appendChild(form);
+    } });
+  }
+
+  /* ---------------- leads ---------------- */
+  function loadLeads(reset) {
+    var L = S.leads; if (L.loading) return Promise.resolve();
+    if (reset) { L.items = []; L.done = false; L.loaded = false; L.error = false; }
+    L.loading = true; renderLeadList();
+    var from = L.items.length, tok = L.q;
+    var q = supabase.from("leads").select(LEAD_COLS).eq("active", true), f = C.leadSearchFilter(L.q);
+    if (f) q = q.or(f);
+    q = q.order("created_at", { ascending: false }).order("id", { ascending: true }).range(from, from + LEADS_PAGE - 1);
+    return must(q, "leads").then(function (rows) {
+      if (tok !== S.leads.q) return;
+      rows = rows || []; rows.forEach(function (l) { S.leadsById[l.id] = l; });
+      L.items = L.items.concat(rows); L.done = rows.length < LEADS_PAGE; L.loaded = true; L.error = false;
+      return ensureLeads(rows.map(function (l) { return l.id; }), true);
+    }).catch(function (e) { logErr("leads", e); L.error = true; L.loaded = true; })
+      .then(function () { L.loading = false; renderLeadChips(); renderLeadList(); });
+  }
+  function leadConv(lead) { var r = null; S.convs.forEach(function (c) { if (c.lead_id === lead.id) r = c; }); return r; }
+  function nextFollowup(leadId) { var best = null; S.followups.forEach(function (f) { if (f.lead_id === leadId && (!best || Date.parse(f.due_at) < Date.parse(best.due_at))) best = f; }); return best; }
+  function renderLeadChips() {
+    var box = $("leadChips"); clear(box);
+    [["todos", "Todos"], ["aguardando", "Aguardando"], ["semfu", "Sem follow-up"], ["quentes", "Quentes"]].forEach(function (d) {
+      box.appendChild(h("button", { type: "button", class: "chip", "aria-pressed": S.leads.filter === d[0] ? "true" : "false", onclick: function () { S.leads.filter = d[0]; renderLeadChips(); renderLeadList(); } }, d[1]));
+    });
+  }
+  function renderLeadList() {
+    var L = S.leads, body = $("leadBody"), top = body.scrollTop; clear(body);
+    if (!L.loaded) { body.appendChild(L.error ? stateBox("Não consegui carregar os leads", "Confira a conexão e tente de novo.", retryBtn(function () { loadLeads(true); })) : loadingLines(5)); return; }
+    var items = L.items.filter(function (l) {
+      if (L.filter === "aguardando") { var c = leadConv(l); return c && C.isWaiting(c); }
+      if (L.filter === "semfu") return !nextFollowup(l.id);
+      if (L.filter === "quentes") return C.norm(l.temperature) === "quente";
+      return true;
+    });
+    if (!items.length) {
+      body.appendChild(L.q.trim() ? stateBox("Nenhum lead encontrado", "Nenhum lead combina com a busca.")
+        : L.filter !== "todos" ? stateBox("Nenhum lead neste filtro", "Troque o filtro para ver os outros." + (L.done ? "" : " Toque em “Carregar mais” para olhar mais leads."))
+        : S.caps.viewAll ? stateBox("Nenhum lead ainda", "Os leads cadastrados no CRM aparecem aqui.") : stateBox("Nenhum lead com você", "Quando a gestão passar um lead para você, ele aparece aqui."));
+    }
+    items.forEach(function (l) {
+      var st = stageLabel(l), fu = nextFollowup(l.id), cv = leadConv(l), w = cv ? C.waitingMinutes(cv, now()) : null, meta = [];
+      if (st) meta.push(tag(st, "stage"));
+      if (l.temperature) meta.push(tag(l.temperature));
+      if (l.source) meta.push(tag(l.source));
+      if (w != null) meta.push(tag("esperando há " + C.fmtDuration(w), C.waitLevel(w)));
+      if (S.caps.viewAll) meta.push(tag(l.consultor_id ? (l.consultor_id === S.me.id ? "Minha" : nameOf(l.consultor_id, "Outro consultor")) : "Sem consultor", l.consultor_id === S.me.id ? "mine" : ""));
+      var late = fu && C.followupBucket(fu.due_at, now()) === "overdue";
+      body.appendChild(h("button", { type: "button", class: "list-item", onclick: function () { openLeadSheet(l.id); } }, avatar(l.name),
+        h("span", { class: "li-main" },
+          h("span", { class: "li-top" }, h("span", { class: "li-name" }, l.name), h("span", { class: "li-time" }, C.fmtListTime(l.created_at, now()))),
+          h("span", { class: "li-prev" }, fu ? "Follow-up: " + C.fmtDateTime(fu.due_at, now()) + (late ? " (atrasado)" : "") : "Sem follow-up agendado"),
+          h("span", { class: "li-meta" }, meta))));
+    });
+    if (!L.done) body.appendChild(h("div", { class: "more-row" }, h("button", { class: "btn btn-sm", type: "button", disabled: L.loading, onclick: function () { loadLeads(false); } }, L.loading ? "Carregando…" : "Carregar mais")));
+    body.scrollTop = top;
+  }
+
+  /* ---------------- fila e equipe (gestão) ---------------- */
+  function renderQueue() {
+    if (!S.caps || !S.caps.viewAll) return;
+    var body = $("filaBody"), top = body.scrollTop, list = queueConvs(); clear(body);
+    $("filaSub").textContent = S.caps.assign ? "Conversas do WhatsApp oficial que ainda não têm consultor. Assuma ou atribua." : "Conversas que ainda não têm consultor. Quem distribui é gerente ou ADM.";
+    if (!S.convsLoaded) { body.appendChild(S.convsError ? stateBox("Não consegui carregar a fila", "Confira a conexão e tente de novo.", retryBtn(function () { refreshConvs({ manual: true }).catch(function () {}); })) : loadingLines(3)); return; }
+    if (!list.length) { body.appendChild(stateBox("Fila vazia", "Nenhuma conversa esperando por consultor.")); return; }
+    list.forEach(function (c) {
+      var title = C.convTitle(c, null), w = C.waitingMinutes(c, now()), meta = [];
+      if (w != null) meta.push(tag("esperando há " + C.fmtDuration(w), C.waitLevel(w)));
+      if (c.is_test) meta.push(tag("teste"));
+      body.appendChild(h("div", { class: "list-item", "data-conv": c.id, onclick: function (e) { if (!e.target.closest("button")) openChat(c.id); } },
+        avatar(title),
+        h("span", { class: "li-main" },
+          h("span", { class: "li-top" }, h("button", { type: "button", class: "li-name linklike", onclick: function () { openChat(c.id); } }, title), h("span", { class: "li-time" }, C.fmtListTime(c.last_message_at, now()))),
+          h("span", { class: "li-prev" }, c.preview || "…"),
+          meta.length ? h("span", { class: "li-meta" }, meta) : null,
+          S.caps.assign ? h("span", { class: "li-meta" },
+            h("button", { class: "btn btn-azul btn-sm", type: "button", onclick: function () { doAssign(c.id, S.me.id); } }, "Assumir"),
+            h("button", { class: "btn btn-sm", type: "button", onclick: function () { openAssignSheet(c.id); } }, "Atribuir…")) : null)));
+    });
+    body.scrollTop = top;
+  }
+  function loadOf(id) {
+    var mine = myConvs().filter(function (c) { return ownerOf(c) === id; });
+    return { open: mine.length, wait: mine.filter(C.isWaiting).length, late: S.followups.filter(function (f) { return (f.consultor_id || f.created_by) === id && C.followupBucket(f.due_at, now()) === "overdue"; }).length };
+  }
+  function renderTeam() {
+    if (!S.caps || !S.caps.viewAll) return;
+    var body = $("equipeBody"), top = body.scrollTop; clear(body);
+    if (!S.team.length) { body.appendChild(stateBox("Equipe não carregada", "Tente de novo em instantes.")); return; }
+    S.team.forEach(function (p) {
+      var l = loadOf(p.id);
+      body.appendChild(h("div", { class: "team-card" }, avatar(p.name), h("div", { class: "team-main" }, h("b", null, p.name + (p.id === S.me.id ? " (você)" : "")), h("span", null, p.role + (p.secondary_role ? " · " + p.secondary_role : ""))),
+        h("div", { class: "team-stats" }, h("div", null, h("b", null, l.open), h("span", null, "conversas")), h("div", null, h("b", null, l.wait), h("span", null, "esperando")), h("div", null, h("b", { class: l.late ? "red" : "" }, l.late), h("span", null, "atrasados")))));
+    });
+    body.scrollTop = top;
+  }
+  var ASSIGN_ERRORS = {
+    sem_permissao: "Só gerente e ADM distribuem a fila.", conversa_nao_encontrada: "Esta conversa não existe mais.",
+    consultor_invalido: "Essa pessoa não pode receber conversas.", conversa_de_lead_existente: "Esta conversa já tem um lead. Trocar o dono é feito no CRM do computador."
+  };
+  function doAssign(convId, userId) {
+    var c = findConv(convId), who = userId === S.me.id ? "você" : nameOf(userId, "o consultor");
+    supabase.rpc("wa_assign", { p_conv: convId, p_consultor: userId }).then(function (r) {
+      if (r.error) throw fail("atribuir", r.error);
+      if (sheetState.open) closeSheet(); toast("Conversa" + (c ? " de " + C.convTitle(c, null) : "") + " atribuída a " + who + ".");
+      return refreshConvs({ silent: true });
+    }).catch(function (e) {
+      logErr("atribuir", e); var raw = (e.detail && e.detail.message) || e.message || "", key = Object.keys(ASSIGN_ERRORS).filter(function (k) { return raw.indexOf(k) >= 0; })[0];
+      toast(key ? ASSIGN_ERRORS[key] : "Não consegui atribuir. Tente de novo.", { error: true });
+    });
+  }
+  function openAssignSheet(convId) {
+    var c = findConv(convId); if (!c) return;
+    openSheet({ key: "assign", title: "Atribuir conversa", sub: "Quem vai atender " + C.convTitle(c, convLead(c)) + "?", render: function (body) {
+      var box = h("div", { class: "assign-list" });
+      S.team.forEach(function (p) {
+        var l = loadOf(p.id);
+        box.appendChild(h("button", { class: "assign-opt", type: "button", onclick: function () { doAssign(convId, p.id); } }, avatar(p.name), h("span", null, h("b", null, p.name + (p.id === S.me.id ? " (você)" : "")), h("span", null, p.role + " · " + l.open + " conversas · " + l.wait + " esperando"))));
+      });
+      body.appendChild(box);
+    } });
+  }
+  function openContactSheet(convId) {
+    var c = findConv(convId); if (!c) return;
+    var lead = convLead(c);
+    if (lead) { openLeadSheet(lead.id); return; }
+    openSheet({ key: "contact", title: C.convTitle(c, null), render: function (body) {
+      body.appendChild(h("dl", { class: "kv" }, [["Telefone", C.fmtPhone(c.phone)], ["Nome no WhatsApp", c.contact_name || "—"], ["Primeira mensagem", C.fmtDateTime(c.created_at, now())], ["Situação", "Sem lead e sem consultor"]].map(function (p) { return h("div", null, h("dt", null, p[0]), h("dd", null, p[1])); })));
+      body.appendChild(h("div", { class: "sheet-section" }, h("div", { class: "lock-note" }, ic("lock"), h("span", null, "O lead é criado quando a conversa é atribuída a um consultor. " + (S.caps.assign ? "Use o botão Atribuir." : "Quem distribui é gerente ou ADM.")))));
+    } });
+  }
+
+  /* ---------------- navegação ---------------- */
+  function navDefs() {
+    var defs = [["conversas", "Conversas", "chat"], ["leads", "Leads", "users"], ["followups", "Follow-ups", "clock"]];
+    if (S.caps.viewAll) { defs.push(["fila", "Fila", "inbox"]); defs.push(["equipe", "Equipe", "team"]); }
+    return defs;
+  }
+  function buildNav() {
+    var nav = clear($("bottomNav"));
+    navDefs().forEach(function (d) {
+      nav.appendChild(h("button", { type: "button", "data-tab": d[0], "aria-selected": "false", onclick: function () { switchTab(d[0]); } }, ic(d[2]), d[1], h("span", { class: "badge", hidden: true })));
+    });
+  }
+  function switchTab(tab) {
+    if (navDefs().every(function (d) { return d[0] !== tab; })) tab = "conversas";
+    S.tab = tab; try { sessionStorage.setItem("consultores-tab", tab); } catch (e) { /* sem armazenamento */ }
+    ["conversas", "leads", "followups", "fila", "equipe"].forEach(function (t) {
+      var v = $("view-" + t); if (v) v.hidden = t !== tab;
+    });
+    [].forEach.call(document.querySelectorAll("#bottomNav button"), function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === tab ? "true" : "false"); });
+    if (tab === "leads" && !S.leads.loaded && !S.leads.loading) loadLeads(true);
+    if (tab === "followups") { renderFuChips(); renderFollowups(); }
+    if (tab === "fila") renderQueue();
+    if (tab === "equipe") renderTeam();
+  }
+
+  /* ---------------- ciclo de vida ---------------- */
+  function show(which) {
+    $("screenBoot").hidden = which !== "boot"; $("screenLogin").hidden = which !== "login"; $("screenBlocked").hidden = which !== "blocked"; $("app").hidden = which !== "app";
+    document.body.classList.toggle("booting", which === "boot");
+  }
+  function showLogin() { show("login"); $("loginEmail").focus(); }
+  function loginAlert(id, msg) { var el = $(id); el.textContent = msg || ""; el.hidden = !msg; }
+  function paintMe() {
+    var a = $("meAvatar"); a.textContent = C.initials(S.me.name); a.style.background = C.colorFor(S.me.name);
+    $("meName").textContent = S.me.name; $("meRole").textContent = S.me.role + (S.me.secondaryRole ? " · " + S.me.secondaryRole : "");
+  }
+  function enter(sess) {
+    S = freshState(); S.me = sess; S.caps = C.capsFor(sess);
+    try { S.tab = sessionStorage.getItem("consultores-tab") || "conversas"; } catch (e) { /* sem armazenamento */ }
+    if (!S.caps.allowed) { show("blocked"); return Promise.resolve(); }
+    paintMe(); buildNav(); renderConvChips(); renderLeadChips(); renderFuChips(); renderConvList(); renderFollowups(); renderQuickBar();
+    $("chat").hidden = true; $("detailEmpty").hidden = false; document.body.classList.remove("chat-open");
+    show("app"); switchTab(S.tab);
+    var jobs = [loadStages(), loadProfiles(), loadQuick(), refreshConvs({ silent: true }), refreshFollowups()];
+    return Promise.all(jobs.map(function (p) { return p.catch(function (e) { logErr("carga inicial", e); }); })).then(function () {
+      if (!S.convsLoaded) { S.convsError = true; renderConvList(); }
+      renderConvChips(); renderConvList(); renderQueue(); renderTeam(); renderFollowups(); renderQuickBar(); updateBadges(); startPolling();
+    });
+  }
+  function leave() {
+    stopPolling(); closeSheetNow(); document.body.classList.remove("chat-open");
+    ["convBody", "leadBody", "fuBody", "filaBody", "equipeBody", "messages", "quickBar"].forEach(function (id) { clear($(id)); });
+    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast();
+    try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) { /* sem suporte */ }
+    document.title = "Peregrinos · Consultores"; S = freshState();
+  }
+  function closeSheetNow() { if (sheetState.open) { sheetState.pushed = false; closeSheet({ fromPop: true, noFocus: true }); } }
+  function startPolling() {
+    stopPolling();
+    S.timers.list = setInterval(tick, POLL_LIST_MS);
+    S.timers.chat = setInterval(function () { if (!document.hidden && S.chat.id && !S.busy.chat) { S.busy.chat = true; refreshMessages(false).then(function () { S.busy.chat = false; }, function () { S.busy.chat = false; }); } }, POLL_CHAT_MS);
+    S.timers.clock = setInterval(function () { if (!document.hidden && S.me) { renderConvList(); renderQueue(); renderFollowups(); } }, 60000);
+  }
+  function stopPolling() { Object.keys(S.timers).forEach(function (k) { clearInterval(S.timers[k]); }); S.timers = {}; }
+  function tick(force) {
+    if (!S.me || (document.hidden && !force) || S.busy.list) return Promise.resolve();
+    S.busy.list = true; S.tickN++;
+    var jobs = [refreshConvs()]; if (force === true || S.tickN % FOLLOWUP_EVERY === 0) jobs.push(refreshFollowups());
+    return Promise.all(jobs.map(function (p) { return p.catch(function () {}); })).then(function () { S.busy.list = false; }, function () { S.busy.list = false; });
+  }
+  function setConn(on) { $("connPill").hidden = on; }
+
+  /* ---------------- entrada, saída ---------------- */
+  function bootOffline() {
+    $("bootText").textContent = "Sem conexão. Ligue a internet para entrar."; $("bootRetry").hidden = false; show("boot");
+  }
+  function backendReady() { return !!(window.supabase && window.supabase.auth && typeof getSession === "function"); }
+  function boot() {
+    show("boot"); $("bootRetry").hidden = true; $("bootText").textContent = "Carregando…";
+    if (!backendReady()) { $("bootText").textContent = "Não consegui carregar o app. Confira a conexão e tente de novo."; $("bootRetry").hidden = false; return Promise.resolve(); }
+    var p;
+    try { p = getSession(); } catch (e) { p = Promise.resolve(null); }
+    return Promise.resolve(p).catch(function (e) { logErr("sessão", e); return null; }).then(function (sess) {
+      if (!sess) { if (!navigator.onLine) { bootOffline(); return; } showLogin(); return; }
+      return enter(sess);
+    });
+  }
+  function wireStatic() {
+    $("passToggle").addEventListener("click", function () {
+      var i = $("loginPassword"), show = i.type === "password"; i.type = show ? "text" : "password";
+      this.textContent = show ? "Ocultar" : "Mostrar"; this.setAttribute("aria-pressed", show ? "true" : "false"); this.setAttribute("aria-label", show ? "Ocultar a senha" : "Mostrar a senha");
+    });
+    $("loginForm").addEventListener("submit", function (e) {
+      e.preventDefault(); loginAlert("loginError", ""); loginAlert("loginInfo", "");
+      var email = $("loginEmail").value.trim().toLowerCase(), pass = $("loginPassword").value;
+      if (!email || !pass) { loginAlert("loginError", "Digite o e-mail e a senha."); return; }
+      var btn = $("loginSubmit"); btn.disabled = true; btn.textContent = "Entrando…";
+      supabase.auth.signInWithPassword({ email: email, password: pass }).then(function (r) {
+        if (r.error) { loginAlert("loginError", r.error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : "Não foi possível entrar agora. Tente de novo."); return; }
+        return Promise.resolve(getSession()).then(function (sess) {
+          if (!sess) { return supabase.auth.signOut().then(function () { loginAlert("loginError", "Este usuário está desativado. Fale com a gestão."); }); }
+          $("loginPassword").value = ""; return enter(sess);
+        });
+      }).catch(function (err) { logErr("entrar", err); loginAlert("loginError", navigator.onLine ? "Não foi possível entrar agora. Tente de novo." : "Sem conexão. Ligue a internet e tente de novo."); })
+        .then(function () { btn.disabled = false; btn.textContent = "Entrar"; });
+    });
+    $("forgotBtn").addEventListener("click", function () {
+      loginAlert("loginError", ""); loginAlert("loginInfo", "");
+      var email = $("loginEmail").value.trim().toLowerCase();
+      if (!email) { loginAlert("loginError", "Digite o seu e-mail acima e toque de novo em “Esqueci minha senha”."); $("loginEmail").focus(); return; }
+      supabase.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/redefinir-senha.html" }).then(function (r) {
+        if (r.error) throw r.error; loginAlert("loginInfo", "Se esse e-mail tem cadastro, enviamos o link para criar uma nova senha. Confira também o spam.");
+      }).catch(function (err) { logErr("recuperar senha", err); loginAlert("loginError", "Não consegui enviar o e-mail agora. Tente de novo em instantes."); });
+    });
+    $("bootRetry").addEventListener("click", function () { if (backendReady()) boot(); else location.reload(); });
+    $("blockedLogout").addEventListener("click", doLogout);
+    $("logoutBtn").addEventListener("click", doLogout);
+    $("meBtn").addEventListener("click", function (e) { e.stopPropagation(); var m = $("meMenu"); m.hidden = !m.hidden; this.setAttribute("aria-expanded", m.hidden ? "false" : "true"); });
+    document.addEventListener("click", function (e) { var m = $("meMenu"); if (!m.hidden && !m.contains(e.target)) { m.hidden = true; $("meBtn").setAttribute("aria-expanded", "false"); } });
+    $("convSearch").addEventListener("input", function () { S.convQuery = this.value; renderConvList(); });
+    var lt = 0; $("leadSearch").addEventListener("input", function () { var v = this.value; clearTimeout(lt); lt = setTimeout(function () { S.leads.q = v; loadLeads(true); }, 320); });
+    $("fuNew").addEventListener("click", function () { openFollowupForm({}); });
+    $("chatBack").addEventListener("click", closeChat);
+    $("chatInfo").addEventListener("click", function () { openContactSheet(S.chat.id); });
+    $("chatAssign").addEventListener("click", function () { openAssignSheet(S.chat.id); });
+    $("quickMore").addEventListener("click", openQuickSheet);
+    $("noteToggle").addEventListener("click", function () { var ta = $("composerInput"); S.drafts[S.chat.id] = S.chat.mode === "reply" ? ta.value : S.drafts[S.chat.id]; var toNote = S.chat.mode === "reply"; setMode(toNote ? "note" : "reply"); ta.value = toNote ? "" : (S.drafts[S.chat.id] || ""); autosize(); ta.focus(); });
+    $("composer").addEventListener("submit", submitComposer);
+    $("composerInput").addEventListener("input", autosize);
+    $("jumpBottom").addEventListener("click", function () { var m = $("messages"); m.scrollTop = m.scrollHeight; S.chat.newBelow = false; S.chat.stick = true; this.hidden = true; });
+    $("messages").addEventListener("scroll", function () {
+      var m = this, near = m.scrollHeight - m.scrollTop - m.clientHeight < 90; S.chat.stick = near; if (near) { S.chat.newBelow = false; $("jumpBottom").hidden = true; }
+    }, { passive: true });
+    $("sheetClose").addEventListener("click", function () { closeSheet(); });
+    $("sheetBackdrop").addEventListener("click", function () { closeSheet(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
+      trapTab(e);
+    });
+    window.addEventListener("popstate", function (e) {
+      if (sheetState.open) { closeSheet({ fromPop: true }); return; }
+      if (S.chat.id && isNarrow() && !(e.state && e.state.c)) doCloseChat();
+    });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden && S.me) { tick(true); if (S.chat.id) refreshMessages(false); } });
+    window.addEventListener("online", function () { setConn(true); if (S.me) tick(true); });
+    window.addEventListener("offline", function () { setConn(false); });
+    if (!navigator.onLine) setConn(false);
+    try { supabase.auth.onAuthStateChange(function (evt) { if (evt === "SIGNED_OUT" && S.me) { leave(); showLogin(); } }); } catch (e) { logErr("sessão", e); }
+  }
+  function doLogout() {
+    $("meMenu").hidden = true;
+    Promise.resolve(signOut()).catch(function (e) { logErr("sair", e); }).then(function () { if (S.me) leave(); showLogin(); });
+  }
+  /* o teclado do celular encolhe a área visível: a tela acompanha (iOS não faz isso sozinho) */
+  function syncViewport() {
+    var vv = window.visualViewport; if (!vv) return;
+    var apply = function () { document.documentElement.style.setProperty("--vvh", Math.round(vv.height) + "px"); if (vv.offsetTop > 0) window.scrollTo(0, 0); };
+    vv.addEventListener("resize", apply); vv.addEventListener("scroll", apply); apply();
+  }
+  function registerSW() {
+    if (!("serviceWorker" in navigator)) return;
+    window.addEventListener("load", function () { navigator.serviceWorker.register("/consultores/sw.js", { scope: "/consultores/" }).catch(function (e) { logErr("service worker", e); }); });
+  }
+
+  syncViewport(); registerSW(); wireStatic(); boot();
+})();
