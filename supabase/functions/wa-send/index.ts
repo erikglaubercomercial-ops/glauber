@@ -1,0 +1,142 @@
+/* wa-send — envia a resposta de um consultor pelo número oficial da Peregrinos (API de Cloud da Meta).
+
+   QUEM PODE RESPONDER a cada conversa e se a janela de 24 h ainda está aberta é decidido NO BANCO
+   (wa_enqueue_outbound → wa_can_see). Esta função chama o banco com o login de quem pediu, chama a Meta e grava o
+   resultado com wa_marcar_envio (só a chave de serviço executa essa função).
+
+   Segredos (Supabase › Edge Functions › Secrets):
+     WHATSAPP_ACCESS_TOKEN      token de acesso do usuário do sistema na Meta. NUNCA no código nem no chat.
+     WHATSAPP_PHONE_NUMBER_ID   o mesmo id que o whatsapp-webhook já usa.
+     WHATSAPP_API_VERSION       opcional; padrão v23.0 (conferir na documentação da Meta ao ligar o número).
+   Sem os dois primeiros, a função responde nao_configurado e não grava nada.
+
+   Pedidos:  { action: "status" }                  → { ok, configured }
+             { conversation_id, body }             → { ok, message_id, status }
+   Os erros devolvem só um código curto: nunca o texto da Meta, o token, o telefone ou o conteúdo da mensagem.
+   Nenhum dado de cliente vai para o log. */
+
+const SITE_ORIGIN = "https://crm.peregrinosintercambio.com";
+const CORS = {
+  "Access-Control-Allow-Origin": SITE_ORIGIN,
+  "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "600",
+  "Vary": "Origin"
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TELEFONE = /^[0-9]{6,15}$/;
+const MAX_CHARS = 4000;
+/* mensagens que o banco levanta (texto exato) → status HTTP da resposta */
+const ERROS_DO_BANCO = { sem_login: 401, sem_acesso: 403, fora_da_janela: 409, mensagem_vazia: 400, mensagem_longa: 400 };
+
+function json(status, corpo) {
+  return new Response(JSON.stringify(corpo), {
+    status: status,
+    headers: Object.assign({ "Content-Type": "application/json; charset=utf-8" }, CORS)
+  });
+}
+
+export function createHandler(deps) {
+  const env = deps.env || {};
+  const doFetch = deps.fetch;
+  const token = env.WHATSAPP_ACCESS_TOKEN || "";
+  const phoneId = env.WHATSAPP_PHONE_NUMBER_ID || "";
+  const apiVersion = env.WHATSAPP_API_VERSION || "v23.0";
+  const configurado = !!(token && phoneId);
+  const supaUrl = String(env.SUPABASE_URL || "").replace(/\/+$/, "");
+  const chaveServico = env.SUPABASE_SERVICE_ROLE_KEY || "";
+
+  async function rpc(nome, args, cabecalhos) {
+    const res = await doFetch(supaUrl + "/rest/v1/rpc/" + nome, {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, cabecalhos),
+      body: JSON.stringify(args)
+    });
+    let dados = null;
+    try { dados = await res.json(); } catch (e) { dados = null; }
+    return { ok: res.ok, status: res.status, dados: dados };
+  }
+  /* com o login de quem pediu: o banco confere o usuário, o cargo e a conversa */
+  function comLogin(req) {
+    return { apikey: req.headers.get("apikey") || env.SUPABASE_ANON_KEY || "", Authorization: req.headers.get("authorization") || "" };
+  }
+  function comServico() {
+    return { apikey: chaveServico, Authorization: "Bearer " + chaveServico };
+  }
+  async function marcar(mensagem, status, waId, erro) {
+    const r = await rpc("wa_marcar_envio", { p_message_id: mensagem, p_status: status, p_wa_message_id: waId || null, p_erro: erro || null }, comServico());
+    if (!r.ok) console.error("wa-send: não consegui gravar o resultado do envio (HTTP " + r.status + ")");
+    return r.ok;
+  }
+
+  return async function atender(req) {
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (req.method !== "POST") return json(405, { ok: false, code: "metodo" });
+    if (!/^Bearer\s+\S+/i.test(req.headers.get("authorization") || "")) return json(401, { ok: false, code: "sem_login" });
+
+    let pedido = null;
+    try { pedido = await req.json(); } catch (e) { pedido = null; }
+    if (!pedido || typeof pedido !== "object") return json(400, { ok: false, code: "pedido_invalido" });
+
+    if (pedido.action === "status") return json(200, { ok: true, configured: configurado });
+    if (!configurado) return json(503, { ok: false, code: "nao_configurado" });
+
+    const convId = typeof pedido.conversation_id === "string" ? pedido.conversation_id : "";
+    const texto = typeof pedido.body === "string" ? pedido.body.trim() : "";
+    if (!UUID.test(convId)) return json(400, { ok: false, code: "pedido_invalido" });
+    if (!texto) return json(400, { ok: false, code: "mensagem_vazia" });
+    if (texto.length > MAX_CHARS) return json(400, { ok: false, code: "mensagem_longa" });
+
+    /* 1) o banco decide (permissão e janela de 24 h) e grava a mensagem como "na fila" */
+    const enf = await rpc("wa_enqueue_outbound", { p_conv: convId, p_body: texto }, comLogin(req));
+    if (!enf.ok) {
+      if (enf.status === 401) return json(401, { ok: false, code: "sem_login" });
+      const msg = enf.dados && typeof enf.dados.message === "string" ? enf.dados.message.trim() : "";
+      if (Object.prototype.hasOwnProperty.call(ERROS_DO_BANCO, msg)) return json(ERROS_DO_BANCO[msg], { ok: false, code: msg });
+      console.error("wa-send: o banco recusou o envio (HTTP " + enf.status + ")");
+      return json(500, { ok: false, code: "erro_interno" });
+    }
+    const linha = Array.isArray(enf.dados) ? enf.dados[0] : enf.dados;
+    if (!linha || !linha.message_id) return json(500, { ok: false, code: "erro_interno" });
+    const mensagem = linha.message_id;
+
+    /* 2) conversa de teste (número fictício): não chama a Meta */
+    if (linha.is_test) {
+      await marcar(mensagem, "sent", null, null);
+      return json(200, { ok: true, message_id: mensagem, status: "sent", simulado: true });
+    }
+
+    const para = String(linha.phone || "");
+    if (!TELEFONE.test(para)) {
+      await marcar(mensagem, "failed", null, "telefone_invalido");
+      return json(422, { ok: false, code: "telefone_invalido" });
+    }
+
+    /* 3) Meta */
+    let res = null, dados = null;
+    try {
+      res = await doFetch("https://graph.facebook.com/" + apiVersion + "/" + encodeURIComponent(phoneId) + "/messages", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: para, type: "text", text: { preview_url: false, body: texto } })
+      });
+      try { dados = await res.json(); } catch (e) { dados = null; }
+    } catch (e) {
+      await marcar(mensagem, "failed", null, "rede");
+      return json(502, { ok: false, code: "rede" });
+    }
+
+    const waId = dados && Array.isArray(dados.messages) && dados.messages[0] ? dados.messages[0].id : null;
+    if (res.ok && waId) {
+      await marcar(mensagem, "sent", String(waId), null);
+      return json(200, { ok: true, message_id: mensagem, status: "sent" });
+    }
+    const erro = dados && dados.error ? String(dados.error.code || dados.error.error_subcode || res.status) : "HTTP " + res.status;
+    await marcar(mensagem, "failed", null, erro);
+    return json(502, { ok: false, code: "envio_recusado" });
+  };
+}
+
+if (typeof Deno !== "undefined" && typeof Deno.serve === "function") {
+  Deno.serve(createHandler({ env: Deno.env.toObject(), fetch: function (url, opts) { return fetch(url, opts); } }));
+}

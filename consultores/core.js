@@ -108,12 +108,31 @@
     return (DDI[lead.country_code || "BR"] || "55") + ddd + num;
   }
   function validDigits(d) { d = digits(d); return d.length >= 8 && d.length <= 15 ? d : ""; }
-  function waLink(d, text) {
-    var v = validDigits(d);
-    if (!v) return "";
-    return "https://wa.me/" + v + (text ? "?text=" + encodeURIComponent(text) : "");
-  }
   function telLink(d) { var v = validDigits(d); return v ? "tel:+" + v : ""; }
+
+  /* ---------------- envio pelo número oficial ---------------- */
+  /* Regra da Meta: texto livre só até 24 h depois da última mensagem do cliente (last_inbound_at). */
+  var JANELA_MS = 24 * 60 * 60 * 1000;
+  function janelaAberta(lastInboundIso, nowMs) {
+    var t = Date.parse(lastInboundIso || "");
+    return !isNaN(t) && t > nowMs - JANELA_MS;
+  }
+  /* códigos que a função wa-send devolve → texto para o consultor (nunca o erro cru da Meta) */
+  var ERRO_ENVIO = {
+    nao_configurado: "O envio pelo número oficial ainda não está ligado. Por enquanto você lê e anota; sua mensagem continua escrita aqui.",
+    fora_da_janela: "Já passaram 24 h desde a última mensagem do cliente. Só dá para responder com um modelo aprovado pela Meta, que ainda não está cadastrado. Use a nota interna.",
+    sem_acesso: "Esta conversa não está com você. Peça para a gestão atribuir a conversa a você.",
+    sem_login: "Sua sessão expirou. Entre de novo para enviar.",
+    mensagem_vazia: "Escreva a mensagem antes de enviar.",
+    mensagem_longa: "A mensagem passou de 4.000 caracteres. Divida em duas.",
+    telefone_invalido: "Este contato está sem um telefone válido. A gestão precisa corrigir o cadastro.",
+    rede: "Sem conexão agora. Sua mensagem continua escrita aqui; tente de novo.",
+    envio_recusado: "A Meta não aceitou o envio. Tente de novo; se continuar, avise a gestão.",
+    erro_interno: "Não consegui enviar agora. Tente de novo."
+  };
+  function erroEnvio(codigo) {
+    return Object.prototype.hasOwnProperty.call(ERRO_ENVIO, codigo) ? ERRO_ENVIO[codigo] : ERRO_ENVIO.erro_interno;
+  }
   function fmtPhone(d) {
     d = digits(d);
     if (!d) return "";
@@ -348,7 +367,7 @@
     QUICK_GROUPS: QUICK_GROUPS, FOLLOWUP_KINDS: FOLLOWUP_KINDS, REMIND_OPTIONS: REMIND_OPTIONS, APP_ROLES: APP_ROLES,
     norm: norm, digits: digits, truncate: truncate, matchesQuery: matchesQuery,
     capsFor: capsFor, firstName: firstName, fillName: fillName, insertAtCaret: insertAtCaret,
-    leadDigits: leadDigits, waLink: waLink, telLink: telLink, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
+    leadDigits: leadDigits, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
     dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
     isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, convOwnerId: convOwnerId,
     convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,

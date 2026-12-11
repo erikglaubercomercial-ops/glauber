@@ -1,0 +1,224 @@
+/* Testes da função wa-send (envio pelo número oficial). Rodar:  node testes/wa-send.test.mjs
+   A rede é simulada: não chama a Meta nem o Supabase de verdade. Dados INVENTADOS (token e telefone falsos).
+   Opcionais: ficam fora da publicação (ver .vercelignore). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const aqui = path.dirname(fileURLToPath(import.meta.url));
+const { createHandler } = await import(pathToFileURL(path.join(aqui, "..", "supabase", "functions", "wa-send", "index.ts")).href);
+
+const SUPA = "https://projeto-ficticio.supabase.co";
+const TOKEN = "token-falso-do-teste-9f3a";
+const PHONE_ID = "100000000000001";
+const CHAVE_SERVICO = "chave-servico-falsa-7c2e";
+const CONV = "11111111-2222-4333-8444-555555555555";
+const MSG = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const LOGIN = "Bearer jwt.usuario.falso";
+const ENV = { SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: CHAVE_SERVICO, SUPABASE_ANON_KEY: "anon-falsa", WHATSAPP_ACCESS_TOKEN: TOKEN, WHATSAPP_PHONE_NUMBER_ID: PHONE_ID };
+
+function pedido(corpo, cabecalhos = {}) {
+  return new Request("https://projeto-ficticio.functions.supabase.co/wa-send", {
+    method: "POST",
+    headers: Object.assign({ "content-type": "application/json", authorization: LOGIN, apikey: "anon-falsa" }, cabecalhos),
+    body: JSON.stringify(corpo)
+  });
+}
+function rede(roteiro) {
+  const chamadas = [];
+  async function fetchFalso(url, opts = {}) {
+    chamadas.push({ url: String(url), opts });
+    const r = roteiro(String(url), opts);
+    if (r instanceof Error) throw r;
+    return r;
+  }
+  return { fetch: fetchFalso, chamadas };
+}
+const resposta = (status, corpo) => new Response(corpo === undefined ? null : JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
+const rpcDe = (url) => url.split("/rest/v1/rpc/")[1] || "";
+const nada = () => { throw new Error("não devia chamar a rede"); };
+const corpoDe = (chamada) => JSON.parse(chamada.opts.body);
+
+test("status sem segredos: configured false e nenhuma chamada", async () => {
+  const net = rede(nada);
+  const h = createHandler({ env: { SUPABASE_URL: SUPA }, fetch: net.fetch });
+  const r = await h(pedido({ action: "status" }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { ok: true, configured: false });
+  assert.equal(net.chamadas.length, 0);
+});
+
+test("status com os dois segredos: configured true", async () => {
+  const h = createHandler({ env: ENV, fetch: rede(nada).fetch });
+  const r = await h(pedido({ action: "status" }));
+  assert.deepEqual(await r.json(), { ok: true, configured: true });
+});
+
+test("OPTIONS responde 204 com CORS só para o site do CRM", async () => {
+  const h = createHandler({ env: ENV, fetch: rede(nada).fetch });
+  const r = await h(new Request("https://projeto-ficticio.functions.supabase.co/wa-send", { method: "OPTIONS" }));
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get("access-control-allow-origin"), "https://crm.peregrinosintercambio.com");
+});
+
+test("sem login (sem Bearer): 401 e nada é chamado", async () => {
+  const net = rede(nada);
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(new Request("https://x.invalid/wa-send", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+  assert.equal(r.status, 401);
+  assert.equal(net.chamadas.length, 0);
+});
+
+test("sem segredos: 503 nao_configurado e NADA é gravado nem enviado", async () => {
+  const net = rede(nada);
+  const h = createHandler({ env: { SUPABASE_URL: SUPA }, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 503);
+  assert.equal((await r.json()).code, "nao_configurado");
+  assert.equal(net.chamadas.length, 0);
+});
+
+test("pedido inválido (conversa que não é código, texto vazio, texto longo): nenhuma chamada", async () => {
+  const net = rede(nada);
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const casos = [
+    [{ conversation_id: "nao-e-uuid", body: "Oi" }, "pedido_invalido"],
+    [{ conversation_id: CONV, body: "   " }, "mensagem_vazia"],
+    [{ conversation_id: CONV, body: "x".repeat(4001) }, "mensagem_longa"],
+    [{ conversation_id: CONV }, "mensagem_vazia"]
+  ];
+  for (const [corpo, codigo] of casos) {
+    const r = await h(pedido(corpo));
+    assert.equal(r.status, 400, codigo);
+    assert.equal((await r.json()).code, codigo);
+  }
+  assert.equal(net.chamadas.length, 0);
+});
+
+test("o banco recusa: sem_acesso → 403, fora_da_janela → 409, login inválido → 401; a Meta não é chamada", async () => {
+  const casos = [
+    [400, { message: "sem_acesso", code: "P0001" }, 403, "sem_acesso"],
+    [400, { message: "fora_da_janela", code: "P0001" }, 409, "fora_da_janela"],
+    [401, { message: "JWT expired" }, 401, "sem_login"],
+    [500, { message: "outra coisa estranha" }, 500, "erro_interno"]
+  ];
+  for (const [status, corpo, esperado, codigo] of casos) {
+    const net = rede((url) => (rpcDe(url) === "wa_enqueue_outbound" ? resposta(status, corpo) : nada()));
+    const h = createHandler({ env: ENV, fetch: net.fetch });
+    const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+    assert.equal(r.status, esperado, codigo);
+    assert.equal((await r.json()).code, codigo);
+    assert.equal(net.chamadas.length, 1, "só o banco foi chamado");
+  }
+});
+
+test("envio certo: grava na fila com o login de quem pediu, chama a Meta com o token e só dígitos, marca enviada com o id da Meta", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "5511900000001", is_test: false, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(200, { messages: [{ id: "wamid.ABC123" }] });
+    if (rpcDe(url) === "wa_marcar_envio") return new Response(null, { status: 204 });
+    return nada();
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "  Oi, tudo bem?  " }));
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  assert.deepEqual(corpo, { ok: true, message_id: MSG, status: "sent" });
+  assert.ok(!JSON.stringify(corpo).includes(TOKEN), "o token nunca volta na resposta");
+
+  const [banco, meta, marca] = net.chamadas;
+  assert.equal(rpcDe(banco.url), "wa_enqueue_outbound");
+  assert.equal(banco.opts.headers.Authorization, LOGIN, "o banco recebe o login de quem pediu");
+  assert.deepEqual(corpoDe(banco), { p_conv: CONV, p_body: "Oi, tudo bem?" });
+
+  assert.equal(meta.url, "https://graph.facebook.com/v23.0/" + PHONE_ID + "/messages");
+  assert.equal(meta.opts.headers.Authorization, "Bearer " + TOKEN);
+  assert.deepEqual(corpoDe(meta), { messaging_product: "whatsapp", recipient_type: "individual", to: "5511900000001", type: "text", text: { preview_url: false, body: "Oi, tudo bem?" } });
+
+  assert.equal(rpcDe(marca.url), "wa_marcar_envio");
+  assert.equal(marca.opts.headers.Authorization, "Bearer " + CHAVE_SERVICO, "o resultado é gravado só com a chave de serviço");
+  assert.deepEqual(corpoDe(marca), { p_message_id: MSG, p_status: "sent", p_wa_message_id: "wamid.ABC123", p_erro: null });
+});
+
+test("a Meta recusa (código 131047): marca falhou com o código e responde 502 sem o texto da Meta", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "5511900000001", is_test: false, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(400, { error: { code: 131047, message: "Mensagem recusada: texto de teste da Meta" } });
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 502);
+  const corpo = await r.json();
+  assert.equal(corpo.code, "envio_recusado");
+  assert.ok(!JSON.stringify(corpo).includes("texto de teste da Meta"));
+  const marca = corpoDe(net.chamadas[2]);
+  assert.equal(marca.p_status, "failed");
+  assert.equal(marca.p_erro, "131047");
+  assert.equal(marca.p_wa_message_id, null);
+});
+
+test("resposta da Meta sem id da mensagem não conta como enviada", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "5511900000001", is_test: false, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(200, { messages: [] });
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 502);
+  assert.equal(corpoDe(net.chamadas[2]).p_status, "failed");
+});
+
+test("a rede cai na hora de falar com a Meta: marca falhou (rede) e responde 502 rede", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "5511900000001", is_test: false, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return new Error("ECONNRESET falso");
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 502);
+  assert.equal((await r.json()).code, "rede");
+  assert.equal(corpoDe(net.chamadas[2]).p_erro, "rede");
+});
+
+test("conversa de teste (número fictício): não chama a Meta e marca enviada sem id", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "90000000011", is_test: true, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return nada();
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).simulado, true);
+  assert.equal(net.chamadas.filter((c) => c.url.startsWith("https://graph.facebook.com/")).length, 0);
+  assert.equal(corpoDe(net.chamadas[1]).p_status, "sent");
+  assert.equal(corpoDe(net.chamadas[1]).p_wa_message_id, null);
+});
+
+test("telefone gravado de forma inválida: não chama a Meta, marca falhou e responde 422", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "abc-123", is_test: false, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return nada();
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 422);
+  assert.equal((await r.json()).code, "telefone_invalido");
+  assert.equal(corpoDe(net.chamadas[1]).p_erro, "telefone_invalido");
+});
+
+test("a versão da API pode ser trocada pelo segredo WHATSAPP_API_VERSION", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "5511900000001", is_test: false, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(200, { messages: [{ id: "wamid.X" }] });
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: Object.assign({}, ENV, { WHATSAPP_API_VERSION: "v99.0" }), fetch: net.fetch });
+  await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(net.chamadas[1].url, "https://graph.facebook.com/v99.0/" + PHONE_ID + "/messages");
+});

@@ -74,12 +74,30 @@ t("texto da resposta rápida entra na caixa sem apagar o que já foi escrito", (
 });
 
 /* ---------------- telefone ---------------- */
-t("link do WhatsApp só com dígitos válidos (nunca texto do cliente na URL)", () => {
-  assert.strictEqual(C.waLink("5511900000001"), "https://wa.me/5511900000001");
-  assert.strictEqual(C.waLink("+55 (11) 90000-0001", "Oi, Maria! 100% & mais"), "https://wa.me/5511900000001?text=Oi%2C%20Maria!%20100%25%20%26%20mais");
-  ["", "123", "abc", null, "1234567890123456"].forEach(v => assert.strictEqual(C.waLink(v), "", String(v)));
+t("não existe mais link para o WhatsApp do celular: a conversa é só dentro do app", () => {
+  assert.strictEqual(C.waLink, undefined);
   assert.strictEqual(C.telLink("5511900000001"), "tel:+5511900000001");
   assert.strictEqual(C.telLink("12"), "");
+});
+t("janela de 24 h: aberta até 24 h depois da última mensagem do cliente, fechada depois", () => {
+  const agora = Date.parse("2026-12-11T15:00:00Z");
+  const h = (horas) => new Date(agora - horas * 3600000).toISOString();
+  assert.strictEqual(C.janelaAberta(h(0), agora), true);
+  assert.strictEqual(C.janelaAberta(h(23.99), agora), true);
+  assert.strictEqual(C.janelaAberta(h(24), agora), false, "exatamente 24 h já está fechada");
+  assert.strictEqual(C.janelaAberta(h(72), agora), false);
+  assert.strictEqual(C.janelaAberta(new Date(agora + 60000).toISOString(), agora), true, "relógio adiantado não fecha a janela");
+  [null, undefined, "", "não é data"].forEach(v => assert.strictEqual(C.janelaAberta(v, agora), false, String(v)));
+});
+t("mensagens de envio: cada código do servidor vira um texto para o consultor; código desconhecido cai no genérico", () => {
+  assert.match(C.erroEnvio("nao_configurado"), /ainda não está ligado/);
+  assert.match(C.erroEnvio("fora_da_janela"), /24 h/);
+  assert.match(C.erroEnvio("sem_acesso"), /não está com você/);
+  assert.match(C.erroEnvio("rede"), /Sem conexão/);
+  assert.match(C.erroEnvio("envio_recusado"), /Meta não aceitou/);
+  assert.strictEqual(C.erroEnvio("nao_existe"), C.erroEnvio("erro_interno"));
+  assert.strictEqual(C.erroEnvio("constructor"), C.erroEnvio("erro_interno"), "nunca devolve propriedade herdada");
+  assert.ok(!/131047|token|Mensagem recusada/i.test(C.erroEnvio("envio_recusado")), "nenhum detalhe técnico chega ao consultor");
 });
 t("dígitos do lead: DDI do país + DDD + número, como o botão do CRM", () => {
   assert.strictEqual(C.leadDigits({ country_code: "BR", phone_ddd: "11", phone_number: "900000001" }), "5511900000001");

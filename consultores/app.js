@@ -3,14 +3,14 @@
    Usa o mesmo Supabase do CRM (config.js + auth.js). QUEM DECIDE O QUE CADA PESSOA VÊ E FAZ É O BANCO (RLS e funções wa_*):
    aqui a tela só mostra ou esconde botões conforme o cargo; nenhum dado de outra pessoa chega ao aparelho do consultor.
    Texto de cliente e de colega NUNCA vira HTML: tudo entra na tela por textContent (função h()).
-   Fase 1: ler conversas, anotar, follow-ups, leads, respostas rápidas, fila (gestão). O ENVIO pelo número oficial depende da função
-   de envio da Meta (ainda não existe no CRM): enquanto SEND_ENABLED for false o botão de enviar só explica isso.
+   Conversas internas: o consultor lê, responde e anota pelo número oficial da Peregrinos, sem sair do app.
+   O envio passa pela função wa-send, que confere quem é o dono da conversa e a janela de 24 h no banco e chama a Meta.
+   Enquanto o número não estiver ligado no servidor, o app avisa e não envia nada (nada é gravado).
    ============================================================ */
 (function () {
   "use strict";
   var C = window.ConsultoresCore;
 
-  var SEND_ENABLED = false;
   var POLL_LIST_MS = 20000, POLL_CHAT_MS = 8000, FOLLOWUP_EVERY = 3, LEADS_PAGE = 40, MSG_LIMIT = 200, IDS_CHUNK = 60;
   var CONV_COLS = "id,phone,contact_name,lead_id,consultor_id,is_test,unread,preview,last_message_at,last_inbound_at,created_at";
   var LEAD_COLS = "id,name,phone,email,status,temperature,source,category,consultor_id,created_at,country_code,phone_ddd,phone_number,active";
@@ -20,7 +20,7 @@
   var S = freshState();
   function freshState() {
     return {
-      me: null, caps: null, tab: "conversas",
+      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {},
       stages: {}, stageList: [],
       convs: [], convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
@@ -284,6 +284,12 @@
 
   /* ---------------- conversa aberta ---------------- */
   function chatTitle(c) { return C.convTitle(c, convLead(c)); }
+  /* por que não dá para responder agora ("" se dá). Quem decide de verdade é o banco (wa_enqueue_outbound); aqui é só para avisar antes. */
+  function replyBlock(c) {
+    if (S.waConfigured === false) return "nao_configurado";
+    if (c && !C.janelaAberta(c.last_inbound_at, Date.now())) return "fora_da_janela";
+    return "";
+  }
   function renderChatHead() {
     var c = findConv(S.chat.id); if (!c) return;
     var lead = convLead(c), title = chatTitle(c), owner = ownerOf(c), queue = C.isQueueConv(c);
@@ -293,8 +299,8 @@
     if (S.caps.viewAll) sub.push(queue ? "sem consultor" : (owner ? (owner === S.me.id ? "com você" : "com " + nameOf(owner, "outro consultor")) : ""));
     $("chatSub").textContent = sub.filter(Boolean).join(" · ");
     $("chatAssign").hidden = !(queue && S.caps.assign);
-    var note = $("chatNote");
-    if (!SEND_ENABLED) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
+    var note = $("chatNote"), bloqueio = replyBlock(c);
+    if (bloqueio) { note.hidden = false; note.className = "chat-note warn"; note.textContent = C.erroEnvio(bloqueio); }
     else note.hidden = true;
   }
   function openChat(id) {
@@ -328,7 +334,7 @@
     $("composerInput").placeholder = note ? "Nota interna (o cliente não vê)…" : "Escreva como Peregrinos…";
     $("composerInput").setAttribute("aria-label", note ? "Nota interna" : "Mensagem para o cliente");
     send.setAttribute("aria-label", note ? "Salvar nota interna" : "Enviar mensagem");
-    send.setAttribute("aria-disabled", !note && !SEND_ENABLED ? "true" : "false");
+    send.setAttribute("aria-disabled", !note && replyBlock(findConv(S.chat.id)) ? "true" : "false");
     send.replaceChild(ic(note ? "check" : "send"), send.firstChild);
   }
   function autosize() { var ta = $("composerInput"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 128) + "px"; }
@@ -345,10 +351,39 @@
         .then(function () { btn.disabled = false; });
       return;
     }
-    if (!SEND_ENABLED) {
-      toast("O envio pelo WhatsApp oficial ainda não está ligado. Use a nota interna ou agende um follow-up.", { ms: 5200 });
-      return;
-    }
+    if (!text) return;
+    var bloqueio = replyBlock(c);
+    if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
+    enviarResposta(c, text);
+  }
+  /* envio pelo número oficial: o servidor confere o dono da conversa e a janela de 24 h, chama a Meta e grava o resultado */
+  function enviarResposta(c, texto) {
+    if (S.sending[c.id]) return;
+    S.sending[c.id] = true;
+    var btn = $("sendBtn"); btn.disabled = true;
+    var leadId = c.lead_id;
+    supabase.functions.invoke("wa-send", { body: { conversation_id: c.id, body: texto } }).then(function (r) {
+      if (r.error) return codigoDoErro(r.error).then(function (codigo) { toast(C.erroEnvio(codigo), { error: true, ms: 6000 }); });
+      if (S.drafts[c.id] === texto) delete S.drafts[c.id];
+      if (S.chat.id === c.id && $("composerInput").value.trim() === texto) { $("composerInput").value = ""; autosize(); }
+      S.chat.stick = true; toast("Mensagem enviada.");
+      if (leadId) markContacted(leadId);
+      refreshMessages(false).catch(function () {}); refreshConvs({ silent: true }).catch(function () {});
+    }).catch(function (err) { logErr("envio", err); toast(C.erroEnvio("rede"), { error: true, ms: 6000 }); })
+      .then(function () { S.sending[c.id] = false; btn.disabled = false; });
+  }
+  /* o código de erro vem no corpo da resposta da função; sem resposta, foi a rede */
+  function codigoDoErro(err) {
+    var ctx = err && err.context;
+    if (!ctx || typeof ctx.json !== "function") return Promise.resolve("rede");
+    return ctx.json().then(function (j) { return (j && j.code) || "erro_interno"; }, function () { return "erro_interno"; });
+  }
+  function loadSendStatus() {
+    return supabase.functions.invoke("wa-send", { body: { action: "status" } }).then(function (r) {
+      S.waConfigured = !r.error && !!(r.data && r.data.configured);
+    }, function (e) { logErr("status do envio", e); S.waConfigured = false; }).then(function () {
+      if (S.chat.id) { renderChatHead(); setMode(S.chat.mode); }
+    });
   }
 
   /* ---------------- respostas rápidas ---------------- */
@@ -522,7 +557,7 @@
   }
   function renderLeadSheet(d) {
     var lead = d.lead, body = clear($("sheetBody")), top = 0, st = d.deal && S.stages[d.deal.stage], stage = st ? st.label : (lead.status || "");
-    var digits = C.leadDigits(lead), wa = C.waLink(digits), tel = C.telLink(digits), conv = null;
+    var digits = C.leadDigits(lead), tel = C.telLink(digits), conv = null;
     S.convs.forEach(function (c) { if (c.lead_id === lead.id) conv = c; });
     var owner = lead.consultor_id;
     setSheetText(lead.name, "");
@@ -532,14 +567,14 @@
     if (S.caps.viewAll) tags.push(tag(owner ? (owner === S.me.id ? "Com você" : "Com " + nameOf(owner, "outro consultor")) : "Sem consultor"));
     body.appendChild(h("div", { class: "tag-row" }, tags));
     var actions = [];
-    actions.push(wa ? h("a", { class: "btn btn-azul", href: wa, target: "_blank", rel: "noopener noreferrer", onclick: function () { markContacted(lead.id); } }, ic("chat"), "WhatsApp") : h("button", { class: "btn", type: "button", disabled: true }, ic("chat"), "Sem telefone"));
-    if (tel) actions.push(h("a", { class: "btn", href: tel }, ic("phone"), "Ligar"));
-    if (conv) actions.push(h("button", { class: "btn", type: "button", onclick: function () {
+    if (conv) actions.push(h("button", { class: "btn btn-azul", type: "button", onclick: function () {
       if (S.chat.id === conv.id) { closeSheet(); return; }
       closeSheet(isNarrow() ? { keepEntry: true, noFocus: true } : { noFocus: true }); switchTab("conversas"); openChat(conv.id);
     } }, ic("chat"), "Conversa"));
+    else actions.push(h("button", { class: "btn", type: "button", disabled: true, title: "A conversa aparece quando o cliente escrever para o número da Peregrinos" }, ic("chat"), "Sem conversa ainda"));
+    if (tel) actions.push(h("a", { class: "btn", href: tel }, ic("phone"), "Ligar"));
     body.appendChild(h("div", { class: "sheet-section" }, h("div", { class: "row-actions" }, actions),
-      wa ? h("p", { class: "hint" }, "O botão WhatsApp abre o WhatsApp do seu celular, como no CRM do computador.") : null));
+      conv ? null : h("p", { class: "hint" }, "Ainda não há conversa com este lead. Ela aparece aqui quando ele escrever para o número da Peregrinos.")));
     var kv = [["Telefone", lead.phone || C.fmtPhone(digits) || "—"], ["E-mail", lead.email || "—"], ["Categoria", lead.category || "—"], ["Pretende vir", lead.pretende_vir || "—"], ["Como conheceu", lead.como_conheceu || "—"]];
     body.appendChild(h("div", { class: "sheet-section" }, h("dl", { class: "kv" }, kv.map(function (p) { return h("div", null, h("dt", null, p[0]), h("dd", null, p[1])); }))));
     /* follow-ups do lead */
@@ -567,7 +602,7 @@
     if (!d.notes.length) notes.appendChild(h("p", { class: "hint" }, "Nenhuma anotação ainda."));
     body.appendChild(notes);
   }
-  /* mesmo efeito do botão de WhatsApp do CRM no computador: lead novo vira "em contato", sai do rodízio e a 1ª interação fica registrada */
+  /* mesmo efeito do botão de WhatsApp do CRM no computador (aqui, ao enviar uma resposta): lead novo vira "em contato", sai do rodízio e a 1ª interação fica registrada */
   function markContacted(leadId) {
     try {
       supabase.rpc("rodizio_marcar_contato", { p_lead_id: leadId }).then(function (r) { if (r && r.error) logErr("rodízio", r.error); });
@@ -891,6 +926,8 @@
     S.timers.list = setInterval(tick, POLL_LIST_MS);
     S.timers.chat = setInterval(function () { if (!document.hidden && S.chat.id && !S.busy.chat) { S.busy.chat = true; refreshMessages(false).then(function () { S.busy.chat = false; }, function () { S.busy.chat = false; }); } }, POLL_CHAT_MS);
     S.timers.clock = setInterval(function () { if (!document.hidden && S.me) { renderConvList(); renderQueue(); renderFollowups(); } }, 60000);
+    S.timers.send = setInterval(function () { if (!document.hidden && S.me) loadSendStatus(); }, 120000);
+    loadSendStatus();
   }
   function stopPolling() { Object.keys(S.timers).forEach(function (k) { clearInterval(S.timers[k]); }); S.timers = {}; }
   function tick(force) {
