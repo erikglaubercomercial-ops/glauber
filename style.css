@@ -147,6 +147,8 @@ body {
 }
 .nav-item.nav-item-sub:hover,
 .nav-item.nav-item-sub.active { opacity: 1; }
+/* sub-item cujo item pai não aparece para esta pessoa (ex.: o Financeiro abre Apresentações, mas não o MKT): fica como item normal, sem recuo */
+.nav-item.nav-item-sub.nav-item-orphan { padding: 10px 14px; font-size: 13.5px; opacity: 1; margin: 0; }
 
 .nav-subitem {
   display: flex;

@@ -3,7 +3,8 @@
    Biblioteca de apresentações em PDF, para reuniões internas e como material de apoio nas reuniões com leads.
    • Cada apresentação = 1 PDF + 1 capa (JPG gerada aqui, na hora do envio) no bucket privado "apresentacoes"
      (pasta = id da apresentação). Tabela public.presentations (migração 166).
-   • VER, APRESENTAR e BAIXAR: ADM, Gerente, MKT, Consultor e Sócio. Categoria "Só gestão": ADM, Gerente, Sócio e quem criou.
+   • VER, APRESENTAR e BAIXAR: ADM, Gerente, MKT, Consultor e Sócio. Categoria "Gestão e financeiro": ADM, Gerente, Sócio, Financeiro
+     e quem criou (o Financeiro só enxerga essa categoria; migração 168).
      CRIAR e EDITAR: ADM, Gerente e MKT. EXCLUIR: ADM ou quem criou. O banco confere tudo isso;
      a tela só espelha as regras para não mostrar botão que não funciona.
    • O apresentador (tela cheia) usa o PDF.js, carregado do jsDelivr só quando alguém abre uma apresentação
@@ -20,7 +21,7 @@ const APR_PDF_OPTS = { cMapUrl: `${APR_PDFJS_BASE}/cmaps/`, cMapPacked: true, st
 const APR_CATS = {
   leads: { label: "Para leads", badge: "badge-cold", hint: "Material de apoio para reuniões com leads" },
   interna: { label: "Reunião interna", badge: "badge-neutral", hint: "Reuniões do time" },
-  gestao: { label: "Só gestão", badge: "badge-warn", hint: "Só ADM, Gerente e Sócios veem (números da empresa, balanço...)" },
+  gestao: { label: "Gestão e financeiro", badge: "badge-warn", hint: "Só ADM, Gerente, Sócios e Financeiro veem (números da empresa, balanço...)" },
 };
 
 const apr = {
@@ -40,11 +41,15 @@ const aprDate = iso => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 /* ---- quem pode o quê (espelha as regras do banco) ---- */
 const aprRole = () => (typeof session !== "undefined" && session ? session.role : "");
 const aprCanManage = () => ["ADM", "Gerente", "MKT"].includes(aprRole());
-const aprCanSeeGestao = () => ["ADM", "Gerente"].includes(aprRole()) || (typeof isSocioSession === "function" && isSocioSession());
+const aprIsSocio = () => typeof isSocioSession === "function" && isSocioSession();
+const aprCanSeeGestao = () => ["ADM", "Gerente", "Financeiro"].includes(aprRole()) || aprIsSocio();
+/* "Para leads" e "Reunião interna": o Financeiro não vê (só a categoria de gestão) */
+const aprCanSeeOthers = () => ["ADM", "Gerente", "MKT", "Consultor"].includes(aprRole()) || aprIsSocio();
 const aprCanDelete = p => aprCanManage() && (aprRole() === "ADM" || (!!session && p.created_by === session.id));
 /* o banco já só devolve o que a pessoa pode ver; este filtro repete a regra para o "Ver como" do ADM (que lê como ADM) e esconde
    o que ninguém além de quem gerencia consegue usar: envio que não terminou (sem arquivo) */
-const aprVisible = p => (!!p.file_path || aprCanManage()) && (p.categoria !== "gestao" || aprCanSeeGestao() || (!!session && p.created_by === session.id));
+const aprVisible = p => (!!p.file_path || aprCanManage())
+  && (p.categoria === "gestao" ? (aprCanSeeGestao() || (!!session && p.created_by === session.id)) : aprCanSeeOthers());
 
 /* ---------- PDF.js (carregado só quando precisa) ---------- */
 let aprPdfJsPromise = null;
@@ -158,8 +163,9 @@ function aprRenderList() {
   if (!grid) return;
   const mine = apr.list.filter(aprVisible);
   const showGestao = aprCanSeeGestao() || mine.some(p => p.categoria === "gestao");
-  const cats = ["all", "leads", "interna", ...(showGestao ? ["gestao"] : [])];
+  const cats = ["all", ...(aprCanSeeOthers() ? ["leads", "interna"] : []), ...(showGestao ? ["gestao"] : [])];
   if (!cats.includes(apr.filter)) apr.filter = "all";
+  chips.style.display = cats.length <= 2 ? "none" : "";   /* só uma categoria disponível (ex.: Financeiro): sem filtro para escolher */
   const count = c => mine.filter(p => c === "all" || p.categoria === c).length;
   chips.innerHTML = cats.map(c => `<button type="button" class="subtab${apr.filter === c ? " active" : ""}" data-apr-chip="${c}">${c === "all" ? "Todas" : APR_CATS[c].label} <small>${count(c)}</small></button>`).join("");
   const q = aprNorm(apr.q.trim());

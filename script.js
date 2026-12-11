@@ -31,8 +31,10 @@ function canAccessView(view) {
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";
-  /* MKT, Mapa Mental e Apresentações: ADM, Gerente e MKT editam; o Consultor só visualiza (o banco também só deixa ele ler) */
-  if (view === "mkt" || view === "mapamental" || view === "apresentacoes") return ["ADM", "Gerente", "MKT", "Consultor"].includes(session.role);
+  /* MKT e Mapa Mental: ADM, Gerente e MKT editam; o Consultor só visualiza (o banco também só deixa ele ler) */
+  if (view === "mkt" || view === "mapamental") return ["ADM", "Gerente", "MKT", "Consultor"].includes(session.role);
+  /* Apresentações: a mesma regra do MKT e, além dela, o Financeiro abre a tela só para ver as de gestão (balanço...); o banco confere */
+  if (view === "apresentacoes") return ["ADM", "Gerente", "MKT", "Consultor", "Financeiro"].includes(session.role);
   /* Time: a Arena dos Times é para todo o time (competição); o cadastro de colaboradores segue a permissão do módulo */
   if (view === "colaboradores") return session.role !== "Influencer";
   if (view === "leadsparados") return session.role === "ADM" || session.role === "Gerente";
@@ -171,7 +173,12 @@ function refreshMenuChevrons() {
   parents.forEach(parentId => {
     const parentEl = navElementFor(parentId);
     const children = [...nav.querySelectorAll(`[data-parent="${parentId}"]`)];
-    children.forEach(ch => ch.classList.toggle("nav-sub-hidden", collapsed.has(parentId)));
+    /* item pai escondido para esta pessoa (permissão): o filho que ela acessa aparece como item normal, sem recuo e sem depender de um submenu que ela não vê */
+    const parentGone = !!parentEl && parentEl.style.display === "none" && !nav.classList.contains("edit-mode");
+    children.forEach(ch => {
+      ch.classList.toggle("nav-sub-hidden", collapsed.has(parentId) && !parentGone);
+      ch.classList.toggle("nav-item-orphan", parentGone);
+    });
     const anyVisible = children.some(ch => ch.style.display !== "none");
     if (!parentEl || !anyVisible || parentEl.style.display === "none") return;
     const chev = document.createElement("span");

@@ -88,6 +88,9 @@ html.apr-lock, html.apr-lock body { overflow: hidden !important; }
 
 @media (max-width: 700px) {
   .apr-tools, .apr-grid { padding-left: 14px; padding-right: 14px; }
+  /* filtros mais compactos no celular: com "Gestão e financeiro" eles ocupavam uma linha a mais e empurravam os cartões para baixo */
+  .apr-chips { gap: 6px; }
+  .apr-chips .subtab { padding: 8px 12px; }
   .apr-search { max-width: none; }
   .apr-nav { width: 44px; height: 44px; font-size: 24px; }
   .apr-prev { left: 6px; }
