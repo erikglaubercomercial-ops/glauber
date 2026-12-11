@@ -1,7 +1,7 @@
 /* Conteúdo das telas de "Regras e guias" (guias de consultores e influenciadores). Nasceu dos guias em PDF de nov/2026;
    a partir daqui, EDITE ESTE ARQUIVO diretamente (não há gerador no repositório).
    Marcadores {{...}} são trocados em regras-guias.js pelos números ao vivo (get_regras_comissao).
-   Ao mudar uma regra: ajustar o texto aqui e aumentar a versão (versao/rotulo abaixo): o aviso "li e entendi" volta para todos. */
+   Ao mudar uma regra: ajustar o texto aqui e aumentar a versão (versao/rotulo abaixo): o aviso "li e concordo" volta para todos. */
 window.RG_CONTEUDO = {
  "versao": "2026-11",
  "rotulo": "novembro de 2026",

@@ -2,7 +2,7 @@
    Carrega DEPOIS de regras-conteudo.js e só no CRM (a página pública dos influenciadores não usa este arquivo).
    Cada guia daqui segue o mesmo formato dos guias de comissão: { titulo, curto, rotulo, busca, caps: [{ id, titulo, n?, kicker, h1, lead, html }] }.
    • No h1, o trecho entre [[ ]] sai em laranja.
-   • Não existe "Li e entendi" para estes guias (só os de comissão têm); por isso mudar o texto aqui NÃO mexe na versão das regras de comissão.
+   • Não existe "Li e concordo" para estes guias (só os de comissão têm); por isso mudar o texto aqui NÃO mexe na versão das regras de comissão.
    • Para acrescentar o Manual da marca: criar window.RG_CONTEUDO.guias.manual aqui (ou em outro arquivo carregado depois) e
      listar "manual" na seção "marca" (SECOES) dentro de regras-guias.js. */
 (function () {

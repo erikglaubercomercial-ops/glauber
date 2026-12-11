@@ -86,6 +86,28 @@ html.apr-lock, html.apr-lock body { overflow: hidden !important; }
 /* a barra de baixo e as setas ficam por cima da visão geral */
 .apr-stage .apr-topbar, .apr-stage .apr-bar { z-index: 3; }
 
+/* ---------- confirmação de leitura ("Li e concordo") ---------- */
+/* o botão do apresentador: acima da barra de baixo; no último slide fica sempre à vista e dá uma "respirada" para chamar a atenção */
+.apr-ack { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); z-index: 3; padding: 11px 24px; border: 0; border-radius: 999px; background: var(--warn); color: #fff; font: inherit; font-size: 15px; font-weight: 800; white-space: nowrap; cursor: pointer; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); transition: opacity 0.25s, filter 0.15s; }
+.apr-ack[hidden] { display: none; }
+.apr-ack:hover:not(:disabled) { filter: brightness(1.08); }
+.apr-ack:disabled { cursor: default; }
+.apr-ack.last { animation: apr-ack-pulse 1.6s ease-in-out 3; }
+.apr-ack.done { background: var(--good); }
+@keyframes apr-ack-pulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.07); } }
+.apr-stage.idle .apr-ack:not(.last):not(.done) { opacity: 0; pointer-events: none; }
+.apr-stage.has-ack .apr-hint { bottom: 128px; }
+#apr-f-reread-wrap[hidden] { display: none !important; }
+
+/* ---------- "Quem já leu" (usa o mesmo visual da aba de leituras de Regras e guias: .rg-*) ---------- */
+.apr-lr-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 20px; }
+.apr-lr-doc { font-weight: 800; font-size: 15px; color: var(--primary-deep); line-height: 1.3; word-break: break-word; }
+.apr-lr-info { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.45; }
+.apr-lr-body .rg-ltools { margin-bottom: 0; }
+.apr-lr-body .rg-ltable { box-shadow: none; }
+.apr-lr-body .rg-ltable th, .apr-lr-body .rg-ltable td { padding: 9px 12px; }
+.apr-lr-tab { overflow-x: auto; }
+
 @media (max-width: 700px) {
   .apr-tools, .apr-grid { padding-left: 14px; padding-right: 14px; }
   /* filtros mais compactos no celular: com "Gestão e financeiro" eles ocupavam uma linha a mais e empurravam os cartões para baixo */
@@ -100,7 +122,9 @@ html.apr-lock, html.apr-lock body { overflow: hidden !important; }
   .apr-btn { min-width: 34px; height: 34px; padding: 0 6px; }
   .apr-counter-wrap { min-width: 70px; }
   .apr-hint { display: none; }
+  .apr-ack { bottom: 62px; padding: 10px 20px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .apr-card, .apr-play, .apr-topbar, .apr-bar, .apr-nav, .apr-progress i, .apr-hint { transition: none; }
+  .apr-card, .apr-play, .apr-topbar, .apr-bar, .apr-nav, .apr-progress i, .apr-hint, .apr-ack { transition: none; }
+  .apr-ack.last { animation: none; }
 }

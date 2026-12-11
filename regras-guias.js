@@ -1,12 +1,14 @@
 /* Regras e guias — tela com os guias da empresa, separados por ASSUNTO (SECOES, mais abaixo):
    • Comissões e pagamentos: regras de comissão para consultores e influenciadores (regras-conteudo.js, gerado a partir dos guias em PDF).
      Cada papel vê só o seu guia (Consultor → consultores; Influencer → influenciadores). ADM, Gerente, Financeiro e Sócio veem os dois
-     e uma aba "Quem já leu" com quem já marcou "Li e entendi" na versão atual.
-   • Marca: Manifesto Peregrinos (regras-marca.js), de leitura para todos os colaboradores (o Influencer não vê). Sem "Li e entendi".
+     e uma aba "Quem já leu" com quem já marcou "Li e concordo" na versão atual.
+   • Marca: Manifesto Peregrinos (regras-marca.js), de leitura para todos os colaboradores (o Influencer não vê). Sem "Li e concordo".
      O Manual da marca entra aqui quando for publicado.
    • O seletor de assunto só aparece quando a pessoa tem acesso a mais de um.
    • Números ao vivo: percentuais e mínimo do aluno vêm de get_regras_comissao() (commission_settings), para o
      guia nunca contradizer o que o CRM calcula. Os exemplos continuam fictícios.
+   • Link direto: /?guia=<consultor|influenciador|manifesto> abre a tela já naquele guia (script.js: linkDiretoAbrir); o botão
+     "🔗 Copiar link" do topo copia esse endereço.
    • Leitura: registrar_leitura_regras() grava por usuário, guia e versão (tabela regras_leituras). Ao subir a versão
      em regras-conteudo.js, o aviso no menu volta para todo mundo. Em "Ver como" nada é gravado.
    • Atalhos: qualquer elemento com data-rg-go="capitulo" (e, opcional, data-rg-guia="influenciador") abre o capítulo.
@@ -45,7 +47,7 @@
   /* ---------- quem vê o quê ---------- */
   const sess = () => (typeof session !== "undefined" ? session : null);
   const emVisaoComo = () => typeof viewAs !== "undefined" && !!viewAs.active;
-  /* Guias com "Li e entendi" e aviso no menu (só os de comissão). Os guias da seção Marca são só de leitura. */
+  /* Guias com "Li e concordo" e aviso no menu (só os de comissão). Os guias da seção Marca são só de leitura. */
   const GUIAS_COM_LEITURA = ["consultor", "influenciador"];
   /* Assuntos da tela. Para criar um novo (ou acrescentar um guia a um assunto), basta listar aqui o id do guia
      (que precisa existir em RG_CONTEUDO.guias) e dizer quem pode abri-lo em guiasDoUsuario(). */
@@ -146,7 +148,7 @@
     } catch (e) { return false; }
   }
 
-  /* ---------- leitura (Li e entendi) ---------- */
+  /* ---------- leitura (Li e concordo) ---------- */
   async function carregarLidas() {
     if (!C() || !precisaLer()) { est.lidas = {}; return false; }
     try {
@@ -185,6 +187,13 @@
       alert("Não foi possível registrar agora. Tente de novo em instantes.");
       pintar();
     }
+  }
+
+  /* copia o endereço que abre o CRM já neste guia (o login continua obrigatório) */
+  async function copiarLinkGuia() {
+    const url = `${location.origin}${location.pathname.replace(/index\.html$/, "")}?guia=${encodeURIComponent(est.guia)}`;
+    const ok = typeof crmCopiarLink === "function" ? await crmCopiarLink(url) : false;
+    if (typeof agendaToast === "function") agendaToast(ok ? "Link copiado. Quem abrir entra no CRM e chega direto neste guia." : "Não consegui copiar o link.");
   }
 
   /* ---------- datas ---------- */
@@ -275,9 +284,9 @@
     const lido = est.lidas && est.lidas[guia];
     if (ondeToc) return `<div class="rg-toc-lido ${lido ? "ok" : ""}">${lido ? "✓ Lido em " + dmy(lido) : "Ainda não marcado como lido"}</div>`;
     const rot = C().rotulo;
-    if (lido) return `<div class="rg-lido ok"><b>✓ Você marcou este guia como lido em ${dmy(lido)}.</b><span>Versão de ${esc(rot)}. Se as regras mudarem, o aviso no menu volta.</span></div>`;
-    return `<div class="rg-lido"><div><b>Leu e entendeu as regras?</b><span>Marque abaixo. Isso registra para a gestão que você conhece a versão de ${esc(rot)} deste guia.</span></div>
-      <button type="button" class="btn btn-primary" data-rg-lido="${esc(guia)}">Li e entendi</button></div>`;
+    if (lido) return `<div class="rg-lido ok"><b>✓ Você confirmou que leu e concorda, em ${dmy(lido)}.</b><span>Versão de ${esc(rot)}. Se as regras mudarem, o aviso no menu volta.</span></div>`;
+    return `<div class="rg-lido"><div><b>Leu e concorda com as regras?</b><span>Marque abaixo. Isso registra para a gestão, com data e horário, que você leu e concorda com a versão de ${esc(rot)} deste guia.</span></div>
+      <button type="button" class="btn btn-primary" data-rg-lido="${esc(guia)}">Li e concordo</button></div>`;
   }
   function docHtml() {
     const caps = capsDoGuia();
@@ -317,7 +326,7 @@
     const leram = L.filter(x => x.lido_em).length;
     const chip = (v, r, n) => `<button type="button" class="rg-chip ${est.lFiltro === v ? "on" : ""}" data-rg-lfiltro="${v}">${r}<span>${n}</span></button>`;
     return `<div class="rg-leit">
-      <p class="rg-leit-info">Versão de <b>${esc(C().rotulo)}</b>. Cada pessoa vê o guia do seu papel e marca “Li e entendi” no fim dele. Quando as regras mudarem, a versão sobe e todos precisam ler de novo.</p>
+      <p class="rg-leit-info">Versão de <b>${esc(C().rotulo)}</b>. Cada pessoa vê o guia do seu papel e marca “Li e concordo” no fim dele. Quando as regras mudarem, a versão sobe e todos precisam ler de novo.</p>
       <div class="rg-lcards">${card("Consultores", "consultor")}${card("Influenciadores", "influenciador")}</div>
       <div class="rg-ltools"><label class="rg-search rg-search-sm">${ICO_BUSCA}<input type="search" id="rg-lq" placeholder="Buscar pessoa…" value="${esc(est.lQ)}" autocomplete="off"></label>
         <div class="rg-chips">${chip("", "Todos", L.length)}${chip("lidos", "Já leram", leram)}${chip("faltam", "Faltam ler", L.length - leram)}</div></div>
@@ -357,7 +366,7 @@
     const subTela = pub && pub.subtitulo ? esc(pub.subtitulo) : `${sub} · versão de ${esc(guia.rotulo || c.rotulo)}`;
     return `<div class="rg-wrap">
       <div class="rg-top">
-        <div><h2 class="rg-h">${tituloTela}</h2><p class="rg-sub">${subTela}</p></div>
+        <div><h2 class="rg-h">${tituloTela}</h2><p class="rg-sub">${subTela}</p>${!pub && est.aba === "guia" ? '<button type="button" class="rg-linkbtn" data-rg-link title="Copiar o link deste guia para o time abrir (precisa entrar no CRM)">🔗 Copiar link deste guia</button>' : ""}</div>
         ${est.aba === "guia" ? `<label class="rg-search">${ICO_BUSCA}<input type="search" id="rg-q" placeholder="${esc(guia.busca || "Buscar nas regras… (ex.: retida, dia 15, escola)")}" value="${esc(est.busca)}" autocomplete="off"></label>` : ""}
       </div>
       ${pilulas}
@@ -478,7 +487,7 @@
     if (go) { ev.preventDefault(); window.regrasIr(go.getAttribute("data-rg-go"), go.getAttribute("data-rg-guia") || undefined); return; }
     const root = $("rg-root");
     if (!root || !root.contains(ev.target)) return;
-    const t = ev.target.closest("[data-rg-secao],[data-rg-guia],[data-rg-aba],[data-rg-cap],[data-rg-open],[data-rg-lido],[data-rg-lfiltro]");
+    const t = ev.target.closest("[data-rg-secao],[data-rg-guia],[data-rg-aba],[data-rg-cap],[data-rg-open],[data-rg-lido],[data-rg-lfiltro],[data-rg-link]");
     if (!t) return;
     if (t.hasAttribute("data-rg-secao")) trocarSecao(t.getAttribute("data-rg-secao"));
     else if (t.hasAttribute("data-rg-guia")) trocarGuia(t.getAttribute("data-rg-guia"));
@@ -492,6 +501,7 @@
     else if (t.hasAttribute("data-rg-cap")) irPara(t.getAttribute("data-rg-cap"), "");
     else if (t.hasAttribute("data-rg-open")) { const [c, b] = t.getAttribute("data-rg-open").split("|"); irPara(c, b); }
     else if (t.hasAttribute("data-rg-lido")) marcarLido(t.getAttribute("data-rg-lido"));
+    else if (t.hasAttribute("data-rg-link")) copiarLinkGuia();
     else if (t.hasAttribute("data-rg-lfiltro")) { est.lFiltro = est.lFiltro === t.getAttribute("data-rg-lfiltro") ? "" : t.getAttribute("data-rg-lfiltro"); pintar(); }
   });
   let tBusca = null;

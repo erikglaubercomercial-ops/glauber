@@ -12023,9 +12023,60 @@ document.addEventListener("keydown", e => {
 });
 
 /* ============================================================
+   LINK DIRETO — endereços que abrem o CRM já no lugar certo, depois do login:
+     /?apresentacao=<id>                       → Apresentações, com a apresentação aberta em tela cheia (botão "🔗 Link" do cartão)
+     /?guia=<consultor|influenciador|manifesto> → Regras e guias, naquele guia (botão "🔗 Copiar link" da tela)
+   O pedido fica guardado na aba (sessionStorage) antes de ir para a tela de login e sai da barra de endereço, para não
+   abrir de novo ao recarregar. Vale por 30 minutos. Quem não tem acesso recebe um aviso, nunca o conteúdo.
+   ============================================================ */
+const LINK_DIRETO_KEY = "crm-link-direto";
+const LINK_DIRETO_VALIDADE_MS = 30 * 60 * 1000;
+function linkDiretoCapturar() {
+  try {
+    const q = new URLSearchParams(location.search);
+    const apresentacao = q.get("apresentacao"), guia = q.get("guia");
+    if (!apresentacao && !guia) return;
+    sessionStorage.setItem(LINK_DIRETO_KEY, JSON.stringify({ apresentacao, guia, em: Date.now() }));
+    q.delete("apresentacao"); q.delete("guia");
+    const resto = q.toString();
+    history.replaceState(null, "", location.pathname + (resto ? `?${resto}` : "") + location.hash);
+  } catch (e) { /* sem sessionStorage: o link só funciona com o CRM já aberto */ }
+}
+async function linkDiretoAbrir() {
+  let alvo = null;
+  try { alvo = JSON.parse(sessionStorage.getItem(LINK_DIRETO_KEY) || "null"); sessionStorage.removeItem(LINK_DIRETO_KEY); } catch (e) { alvo = null; }
+  if (!alvo || !(Date.now() - (alvo.em || 0) < LINK_DIRETO_VALIDADE_MS)) return;
+  if (alvo.apresentacao) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(alvo.apresentacao)) return;   /* só confere o formato; quem decide se existe e se pode ver é a lista carregada com as regras do banco */
+    if (!canAccessView("apresentacoes")) { agendaToast("Você não tem acesso às Apresentações."); return; }
+    switchView("apresentacoes");
+    if (typeof aprAbrirPorId === "function") await aprAbrirPorId(alvo.apresentacao);
+  } else if (alvo.guia) {
+    if (!/^[a-z0-9_-]{1,40}$/.test(alvo.guia)) return;
+    if (!canAccessView("regras")) { agendaToast("Você não tem acesso às Regras e guias."); return; }
+    if (typeof regrasIr === "function") regrasIr("", alvo.guia); else switchView("regras");
+  }
+}
+/* copia um texto para a área de transferência (com plano B para navegador sem permissão); devolve true/false */
+async function crmCopiarLink(texto) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(texto); return true; }
+  } catch (e) { /* tenta o plano B */ }
+  const ta = document.createElement("textarea");
+  ta.value = texto; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove();
+  if (!ok) window.prompt("Copie o link (Ctrl+C):", texto);
+  return ok;
+}
+
+/* ============================================================
    INIT (assíncrono — busca tudo do Supabase antes de renderizar)
    ============================================================ */
 (async () => {
+  linkDiretoCapturar();   /* antes de qualquer ida para o login: o endereço pedido não pode se perder */
   session = await getSession();
   if (!session) {
     window.location.href = "login.html";
@@ -12113,4 +12164,5 @@ document.addEventListener("keydown", e => {
   if (typeof regrasInitBadge === "function") regrasInitBadge();
   document.body.style.visibility = "visible";
   showTeamAnnouncementPopup();
+  linkDiretoAbrir();   /* ?apresentacao=... / ?guia=...: vai direto para o que o link pediu */
 })();

@@ -9,7 +9,12 @@
      a tela só espelha as regras para não mostrar botão que não funciona.
    • O apresentador (tela cheia) usa o PDF.js, carregado do jsDelivr só quando alguém abre uma apresentação
      ou envia um PDF. Teclas: setas, Espaço, PageUp/PageDown, Home/End, G (todos os slides), F (tela cheia), Esc (sai).
-   Depende de script.js e auth.js: session, supabase, escapeHtml, agendaToast, isSocioSession.
+   • Confirmação de leitura ("Li e concordo"): ADM, Gerente e MKT marcam a apresentação com "Pedir que o time confirme a leitura";
+     quem a abre vê o botão no apresentador e a confirmação fica registrada por versão do arquivo (public.presentation_reads,
+     migração 169). ADM, Gerente, Sócios e quem enviou veem "Quem já leu" (RPC get_leituras_apresentacao). Em "Ver como" nada é gravado.
+   • Link direto: ?apresentacao=<id> abre a apresentação em tela cheia depois do login (script.js: linkDiretoAbrir → aprAbrirPorId).
+     O botão "🔗 Link" do cartão copia esse endereço; quem não enxerga a apresentação recebe um aviso, não o arquivo.
+   Depende de script.js e auth.js: session, supabase, escapeHtml, agendaToast, isSocioSession, crmCopiarLink, viewAs.
    ============================================================ */
 
 const APR_BUCKET = "apresentacoes";
@@ -27,6 +32,8 @@ const APR_CATS = {
 const apr = {
   list: [], loaded: false, filter: "all", q: "", covers: new Map(), coversAt: 0,
   editing: null, picked: null, saving: false,
+  /* confirmação de leitura: as da própria pessoa ("<id>:<versão>" → data) e a lista aberta em "Quem já leu" */
+  mine: new Map(), confirming: false, reads: null,
   /* apresentador */
   deck: null, opener: null, pdf: null, page: 1, total: 0, renderedPage: 0, seq: 0, cache: new Map(), openToken: 0, idleTimer: null, thumbs: null, io: null, hintTimer: null, renderTask: null,
 };
@@ -37,6 +44,8 @@ const aprSize = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(".", ",
 const aprSafeName = n => String(n || "apresentacao.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-100);
 const aprNorm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const aprDate = iso => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
+const aprDateTime = iso => { if (!iso) return ""; const d = new Date(iso), p2 = n => String(n).padStart(2, "0"); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const APR_ICO_BUSCA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 
 /* ---- quem pode o quê (espelha as regras do banco) ---- */
 const aprRole = () => (typeof session !== "undefined" && session ? session.role : "");
@@ -50,6 +59,17 @@ const aprCanDelete = p => aprCanManage() && (aprRole() === "ADM" || (!!session &
    o que ninguém além de quem gerencia consegue usar: envio que não terminou (sem arquivo) */
 const aprVisible = p => (!!p.file_path || aprCanManage())
   && (p.categoria === "gestao" ? (aprCanSeeGestao() || (!!session && p.created_by === session.id)) : aprCanSeeOthers());
+
+/* ---- confirmação de leitura e link (espelham as regras da migração 169) ---- */
+const aprInViewAs = () => typeof viewAs !== "undefined" && !!viewAs.active;
+/* data em que a própria pessoa confirmou a versão atual (no "Ver como" ninguém confirma nada: a tela não finge que confirmou) */
+const aprMeuLido = p => (aprInViewAs() ? null : apr.mine.get(`${p.id}:${p.leitura_versao || 1}`) || null);
+/* deve confirmar: a apresentação pede, ainda não confirmou esta versão, não foi ela quem enviou e não está no "Ver como" */
+const aprPrecisaConfirmar = p => !!p && !!p.pedir_leitura && !!p.file_path && !aprInViewAs() && !aprMeuLido(p) && !(!!session && p.created_by === session.id);
+/* quem vê "Quem já leu": ADM, Gerente, Sócio e quem enviou */
+const aprCanSeeReads = p => ["ADM", "Gerente"].includes(aprRole()) || aprIsSocio() || (!!session && p.created_by === session.id);
+const aprCanShare = () => aprCanManage() || aprIsSocio();
+const aprLinkFor = id => `${location.origin}${location.pathname.replace(/index\.html$/, "")}?apresentacao=${encodeURIComponent(id)}`;
 
 /* ---------- PDF.js (carregado só quando precisa) ---------- */
 let aprPdfJsPromise = null;
@@ -83,7 +103,18 @@ async function aprLoad() {
   const { data, error } = await supabase.from("presentations").select("*").order("updated_at", { ascending: false });
   if (error) { console.error("Erro ao carregar apresentações:", error); return false; }
   apr.list = data || []; apr.loaded = true;
+  await aprLoadMine();
   return true;
+}
+/* as confirmações de leitura da própria pessoa (a política do banco só devolve as dela); só consulta se alguma apresentação pede leitura.
+   Se falhar, a lista de apresentações continua funcionando: só some o aviso de "falta confirmar". */
+async function aprLoadMine() {
+  if (!apr.list.some(p => p.pedir_leitura)) { apr.mine = new Map(); return; }
+  try {
+    const { data, error } = await supabase.from("presentation_reads").select("presentation_id, versao, lido_em");
+    if (error) { console.error("Erro ao carregar as confirmações de leitura:", error); return; }
+    apr.mine = new Map((data || []).map(r => [`${r.presentation_id}:${r.versao}`, r.lido_em]));
+  } catch (e) { console.error("Erro ao carregar as confirmações de leitura:", e); }
 }
 async function aprLoadCovers() {
   const paths = apr.list.filter(p => p.cover_path && !apr.covers.has(p.cover_path)).map(p => p.cover_path);
@@ -117,6 +148,8 @@ function aprEnsureShell() {
     const play = t.closest("[data-apr-play]"); if (play) { aprPlay(play.dataset.aprPlay); return; }
     const dl = t.closest("[data-apr-dl]"); if (dl) { const p = apr.list.find(x => x.id === dl.dataset.aprDl); if (p) aprDownload(p); return; }
     const ed = t.closest("[data-apr-edit]"); if (ed) { aprOpenModal(ed.dataset.aprEdit); return; }
+    const lk = t.closest("[data-apr-link]"); if (lk) { aprCopyLink(lk.dataset.aprLink); return; }
+    const rd = t.closest("[data-apr-reads]"); if (rd) { aprOpenReads(rd.dataset.aprReads); return; }
   });
   $apr("apr-search").addEventListener("input", e => { apr.q = e.target.value; aprRenderList(); });
 }
@@ -139,6 +172,10 @@ function aprCard(p) {
   const cover = p.cover_path && apr.covers.get(p.cover_path);
   const ready = !!p.file_path;
   const who = p.updated_by_name ? `${aprEsc(p.updated_by_name)} · ` : "";
+  const lido = aprMeuLido(p);
+  const leitura = !(ready && p.pedir_leitura) ? ""
+    : lido ? ` <span class="badge badge-good" title="Você confirmou em ${aprEsc(aprDate(lido))}">✓ Leitura confirmada</span>`
+    : aprPrecisaConfirmar(p) ? ` <span class="badge badge-warn" title="Abra a apresentação e use o botão “Li e concordo”">Falta confirmar a leitura</span>` : "";
   return `
     <article class="apr-card" data-apr-id="${aprEsc(p.id)}">
       <button type="button" class="apr-cover" ${ready ? `data-apr-play="${aprEsc(p.id)}"` : "disabled"} aria-label="Apresentar: ${aprEsc(p.titulo)}">
@@ -149,10 +186,12 @@ function aprCard(p) {
       <div class="apr-body">
         <div class="apr-title">${aprEsc(p.titulo)}</div>
         ${p.descricao ? `<div class="apr-desc">${aprEsc(p.descricao)}</div>` : ""}
-        <div class="apr-meta"><span class="badge ${cat.badge}">${p.categoria === "gestao" ? "🔒 " : ""}${cat.label}</span>${ready ? "" : ` <span class="badge badge-danger">Envio incompleto</span>`}<small>${who}${aprDate(p.updated_at)}</small></div>
+        <div class="apr-meta"><span class="badge ${cat.badge}">${p.categoria === "gestao" ? "🔒 " : ""}${cat.label}</span>${ready ? "" : ` <span class="badge badge-danger">Envio incompleto</span>`}${leitura}<small>${who}${aprDate(p.updated_at)}</small></div>
       </div>
       <div class="apr-actions">
         ${ready ? `<button type="button" class="btn btn-primary btn-sm" data-apr-play="${aprEsc(p.id)}">▶ Apresentar</button><button type="button" class="btn btn-ghost btn-sm" data-apr-dl="${aprEsc(p.id)}" title="Baixar o PDF">⬇ PDF</button>` : ""}
+        ${ready && aprCanShare() ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-link="${aprEsc(p.id)}" title="Copiar o link para o time abrir (precisa entrar no CRM)">🔗 Link</button>` : ""}
+        ${ready && p.pedir_leitura && aprCanSeeReads(p) ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-reads="${aprEsc(p.id)}" title="Ver quem já confirmou a leitura">Quem já leu</button>` : ""}
         ${aprCanManage() ? `<button type="button" class="btn btn-ghost btn-sm" data-apr-edit="${aprEsc(p.id)}">${ready ? "Editar" : "Concluir ou excluir"}</button>` : ""}
       </div>
     </article>`;
@@ -189,6 +228,124 @@ async function aprDownload(p) {
 }
 
 /* ============================================================
+   LINK DIRETO, CONFIRMAÇÃO DE LEITURA E "QUEM JÁ LEU"
+   ============================================================ */
+async function aprCopyLink(id) {
+  const ok = await crmCopiarLink(aprLinkFor(id));
+  aprToast(ok ? "Link copiado. Quem abrir entra no CRM e chega direto nesta apresentação." : "Não consegui copiar o link.");
+}
+
+/* chamado pelo link direto (script.js): abre a apresentação em tela cheia; sem acesso, só avisa */
+async function aprAbrirPorId(id) {
+  if (!apr.loaded) await aprLoad();
+  const p = apr.list.find(x => x.id === id && aprVisible(x));
+  if (!p || !p.file_path) { aprToast("Esta apresentação não está disponível para você (ou foi removida)."); return false; }
+  aprPlay(p.id);
+  return true;
+}
+
+/* o botão do apresentador: aparece para quem ainda deve confirmar a leitura desta versão; mais forte no último slide */
+function aprUpdateAck() {
+  const b = $apr("apr-ack"), stage = $apr("apr-stage");
+  if (!b || !stage) return;
+  if (b.classList.contains("done")) return;   /* mostrando o "Leitura confirmada": quem esconde é o tempo */
+  const show = !!apr.deck && aprPrecisaConfirmar(apr.deck);
+  b.hidden = !show;
+  stage.classList.toggle("has-ack", show);
+  b.classList.toggle("last", show && apr.page >= apr.total);
+}
+async function aprConfirm() {
+  const p = apr.deck;
+  if (!p || apr.confirming || !aprPrecisaConfirmar(p)) return;
+  const b = $apr("apr-ack"), versao = p.leitura_versao || 1;
+  apr.confirming = true; b.disabled = true; b.textContent = "Registrando...";
+  let ok = false;
+  try {
+    const { error } = await supabase.from("presentation_reads").insert({ presentation_id: p.id, versao });
+    /* 23505 = já estava confirmada (outra aba, toque duplo): para a pessoa o resultado é o mesmo */
+    if (error && error.code !== "23505") throw error;
+    apr.mine.set(`${p.id}:${versao}`, new Date().toISOString());
+    ok = true;
+  } catch (e) {
+    console.error("Erro ao confirmar a leitura:", e);
+  }
+  apr.confirming = false; b.disabled = false;
+  if (ok) {
+    b.textContent = "✓ Leitura confirmada"; b.classList.add("done"); b.classList.remove("last");
+    setTimeout(() => { b.classList.remove("done"); b.textContent = "✓ Li e concordo"; aprUpdateAck(); }, 2200);
+    const grid = $apr("apr-grid"); if (grid) aprRenderList();
+  } else {
+    b.textContent = "Não consegui registrar. Tentar de novo";
+    setTimeout(() => { if (!b.classList.contains("done")) b.textContent = "✓ Li e concordo"; }, 3500);
+  }
+}
+
+function aprEnsureReadsModal() {
+  if ($apr("apr-lr-backdrop")) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+  <div class="modal-backdrop" id="apr-lr-backdrop"><div class="modal modal-lg">
+    <div class="modal-header"><h2>Quem já leu</h2><button class="btn-icon" id="apr-lr-close" type="button" aria-label="Fechar">&times;</button></div>
+    <div class="apr-lr-body" id="apr-lr-body"></div>
+  </div></div>`;
+  document.body.appendChild(wrap.firstElementChild);
+  const bd = $apr("apr-lr-backdrop");
+  const close = () => { bd.classList.remove("open"); apr.reads = null; };
+  $apr("apr-lr-close").addEventListener("click", close);
+  bd.addEventListener("click", e => {
+    if (e.target === bd) { close(); return; }
+    const chip = e.target.closest("[data-apr-lr-filtro]");
+    if (chip && apr.reads) { const v = chip.dataset.aprLrFiltro; apr.reads.filtro = apr.reads.filtro === v ? "" : v; aprRenderReads(); }
+  });
+  bd.addEventListener("input", e => {
+    if (e.target.id !== "apr-lr-q" || !apr.reads) return;
+    apr.reads.q = e.target.value;
+    const tab = $apr("apr-lr-tab"); if (tab) tab.innerHTML = aprReadsTable();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && bd.classList.contains("open") && !(apr.deck)) close(); });
+}
+async function aprOpenReads(id) {
+  const p = apr.list.find(x => x.id === id);
+  if (!p || !aprCanSeeReads(p)) return;
+  aprEnsureReadsModal();
+  apr.reads = { id: p.id, titulo: p.titulo, data: null, filtro: "", q: "" };
+  aprRenderReads();
+  $apr("apr-lr-backdrop").classList.add("open");
+  const { data, error } = await supabase.rpc("get_leituras_apresentacao", { p_id: p.id });
+  if (!apr.reads || apr.reads.id !== p.id) return;   /* fechou (ou abriu outra) enquanto carregava */
+  if (error) console.error("Erro ao carregar quem já leu:", error);
+  apr.reads.data = error || !data ? "erro" : data;
+  aprRenderReads();
+}
+function aprReadsTable() {
+  const s = apr.reads, L = s && s.data && Array.isArray(s.data.pessoas) ? s.data.pessoas : [];
+  const q = aprNorm(s.q.trim());
+  const list = L.filter(x => (!q || aprNorm(`${x.nome || ""} ${x.email || ""}`).includes(q)) && (!s.filtro || (s.filtro === "lidos" ? !!x.lido_em : !x.lido_em)))
+    .sort((a, b) => (a.lido_em ? 1 : 0) - (b.lido_em ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  if (!list.length) return `<div class="rg-empty">Ninguém encontrado com esses filtros.</div>`;
+  return `<table class="rg-ltable"><thead><tr><th>Pessoa</th><th>Função</th><th>Situação</th></tr></thead><tbody>${list.map(x => `<tr>
+    <td><b>${aprEsc(x.nome || "—")}</b><div class="rg-mail">${aprEsc(x.email || "")}</div></td>
+    <td>${aprEsc(x.papel === "Influencer" ? "Influenciador" : x.papel || "")}${x.socio ? " · Sócio" : ""}</td>
+    <td>${x.lido_em ? `<span class="rg-st ok">✓ Leu em ${aprEsc(aprDateTime(x.lido_em))}</span>` : `<span class="rg-st no">Ainda não leu</span>`}</td></tr>`).join("")}</tbody></table>`;
+}
+function aprRenderReads() {
+  const body = $apr("apr-lr-body"), s = apr.reads;
+  if (!body || !s) return;
+  const head = `<div class="apr-lr-doc">${aprEsc(s.titulo)}</div>`;
+  if (s.data == null) { body.innerHTML = `${head}<div class="rg-empty">Carregando...</div>`; return; }
+  if (s.data === "erro") { body.innerHTML = `${head}<div class="rg-empty">Não foi possível carregar a lista agora. Tente de novo em instantes.</div>`; return; }
+  const L = Array.isArray(s.data.pessoas) ? s.data.pessoas : [];
+  const leram = L.filter(x => x.lido_em).length, pc = L.length ? Math.round((leram / L.length) * 100) : 0;
+  const chip = (v, r, n) => `<button type="button" class="rg-chip ${s.filtro === v ? "on" : ""}" data-apr-lr-filtro="${v}">${r}<span>${n}</span></button>`;
+  body.innerHTML = `${head}
+    <p class="apr-lr-info">Quem tem acesso a esta apresentação, menos quem a enviou. A confirmação vale para a versão atual do arquivo${s.data.versao > 1 ? ` (versão ${s.data.versao})` : ""}.</p>
+    <div class="rg-lc"><div class="rg-lc-v"><b>${leram}</b> de ${L.length} leram</div><div class="rg-lc-bar"><i style="width:${pc}%"></i></div></div>
+    <div class="rg-ltools"><label class="rg-search rg-search-sm">${APR_ICO_BUSCA}<input type="search" id="apr-lr-q" placeholder="Buscar pessoa…" value="${aprEsc(s.q)}" autocomplete="off"></label>
+      <div class="rg-chips">${chip("", "Todos", L.length)}${chip("lidos", "Já leram", leram)}${chip("faltam", "Faltam ler", L.length - leram)}</div></div>
+    <div id="apr-lr-tab" class="apr-lr-tab">${aprReadsTable()}</div>`;
+}
+
+/* ============================================================
    APRESENTADOR (tela cheia)
    ============================================================ */
 function aprEnsureStage() {
@@ -210,6 +367,7 @@ function aprEnsureStage() {
       <button type="button" class="apr-btn" id="apr-full-btn" title="Tela cheia (F)" aria-label="Tela cheia">⛶</button>
       <button type="button" class="apr-btn" id="apr-dl-btn" title="Baixar o PDF" aria-label="Baixar o PDF">⬇</button>
     </div>
+    <button type="button" class="apr-ack" id="apr-ack" hidden title="Registra, com data e horário, que você leu e concorda">✓ Li e concordo</button>
     <div class="apr-hint" id="apr-hint">← → para passar os slides · G mostra todos · F tela cheia · Esc sai</div>
     <div class="apr-progress"><i id="apr-progress-i"></i></div>
     <div class="apr-grid-panel" id="apr-grid-panel" hidden></div>
@@ -225,6 +383,7 @@ function aprEnsureStage() {
   $apr("apr-grid-btn").addEventListener("click", () => aprToggleGrid());
   $apr("apr-full-btn").addEventListener("click", () => aprToggleFullscreen());
   $apr("apr-dl-btn").addEventListener("click", () => { if (apr.deck) aprDownload(apr.deck); });
+  $apr("apr-ack").addEventListener("click", e => { e.stopPropagation(); aprConfirm(); });
   $apr("apr-grid-panel").addEventListener("click", e => {
     const b = e.target.closest(".apr-th");
     if (b) { aprToggleGrid(false); aprGo(Number(b.dataset.n)); return; }
@@ -328,6 +487,8 @@ function aprClose() {
   if (apr.renderTask) { try { apr.renderTask.cancel(); } catch (e) { /* nada a cancelar */ } apr.renderTask = null; }
   if (apr.pdf) { try { apr.pdf.destroy(); } catch (e) { /* já liberado */ } }
   apr.pdf = null; apr.deck = null; apr.cache.clear(); apr.thumbs = null;
+  const ack = $apr("apr-ack"); if (ack) { ack.classList.remove("done"); ack.textContent = "✓ Li e concordo"; ack.disabled = false; }
+  aprUpdateAck();
   $apr("apr-grid-panel").innerHTML = "";
   const cv = $apr("apr-canvas"); cv.width = cv.height = 0;
   if (apr.opener && document.contains(apr.opener)) { try { apr.opener.focus({ preventScroll: true }); } catch (e) { /* sem foco para devolver */ } }
@@ -339,6 +500,7 @@ function aprUpdateCounter() {
   $apr("apr-progress-i").style.width = `${apr.total > 1 ? ((apr.page - 1) / (apr.total - 1)) * 100 : 100}%`;
   $apr("apr-prev").disabled = $apr("apr-bar-prev").disabled = apr.page <= 1;
   $apr("apr-next").disabled = $apr("apr-bar-next").disabled = apr.page >= apr.total;
+  aprUpdateAck();
 }
 function aprGo(n) {
   if (!apr.pdf) return;
@@ -483,6 +645,8 @@ function aprEnsureModal() {
       <label><span>Título</span><input type="text" id="apr-f-titulo" maxlength="120" required placeholder="Ex.: Apresentação da Peregrinos para leads"></label>
       <label><span>Descrição (opcional)</span><textarea id="apr-f-desc" rows="2" maxlength="300" placeholder="Quando usar esta apresentação"></textarea></label>
       <label><span>Para quê?</span><select id="apr-f-cat">${Object.entries(APR_CATS).map(([k, c]) => `<option value="${k}">${c.label} — ${c.hint}</option>`).join("")}</select></label>
+      <label class="checkbox-label"><input type="checkbox" id="apr-f-pedir"><span>Pedir que o time confirme a leitura (botão “Li e concordo”)</span></label>
+      <label class="checkbox-label" id="apr-f-reread-wrap" hidden><input type="checkbox" id="apr-f-reread" checked><span>O arquivo mudou: pedir de novo a quem já confirmou</span></label>
       <div class="apr-file-box">
         <span class="apr-file-title" id="apr-f-file-title">Arquivo PDF</span>
         <div class="apr-file-row">
@@ -517,11 +681,18 @@ function aprEnsureModal() {
     apr.picked = f;
     if (!$apr("apr-f-titulo").value.trim()) $apr("apr-f-titulo").value = f.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim().slice(0, 120);
     aprShowPicked();
+    aprSyncReread();
   });
+  $apr("apr-f-pedir").addEventListener("change", aprSyncReread);
   $apr("apr-form").addEventListener("submit", e => { e.preventDefault(); aprSave(); });
   $apr("apr-f-delete").addEventListener("click", () => aprDelete());
 }
 function aprFormError(msg) { const el = $apr("apr-f-error"); el.textContent = msg || ""; el.hidden = !msg; }
+/* "pedir de novo a quem já confirmou" só faz sentido ao trocar o arquivo de uma apresentação que já pedia leitura */
+function aprSyncReread() {
+  const cur = apr.editing ? apr.list.find(x => x.id === apr.editing) : null;
+  $apr("apr-f-reread-wrap").hidden = !(cur && cur.pedir_leitura && apr.picked && $apr("apr-f-pedir").checked);
+}
 function aprShowPicked() {
   const found = apr.editing ? apr.list.find(x => x.id === apr.editing) : null;
   const cur = found && found.file_path ? found : null;   /* envio incompleto não tem arquivo atual */
@@ -541,12 +712,14 @@ function aprOpenModal(id) {
   $apr("apr-f-titulo").value = p ? p.titulo : "";
   $apr("apr-f-desc").value = p ? p.descricao : "";
   $apr("apr-f-cat").value = p ? p.categoria : "leads";
+  $apr("apr-f-pedir").checked = !!(p && p.pedir_leitura);
+  $apr("apr-f-reread").checked = true;
   /* "Só gestão" some da lista de quem não enxerga essa categoria: mudar a apresentação de outra pessoa para ela a faria sumir para quem edita (o banco recusa) */
   const gestaoOpt = $apr("apr-f-cat").querySelector('option[value="gestao"]');
   if (gestaoOpt) gestaoOpt.disabled = !(aprCanSeeGestao() || !p || (session && p.created_by === session.id));
   $apr("apr-f-delete").hidden = !(p && aprCanDelete(p));
   $apr("apr-f-save").disabled = false; $apr("apr-f-save").textContent = "Salvar";
-  aprFormError(""); aprShowPicked();
+  aprFormError(""); aprShowPicked(); aprSyncReread();
   $apr("apr-modal-backdrop").classList.add("open");
   $apr("apr-f-titulo").focus();
 }
@@ -597,7 +770,8 @@ async function aprSave() {
     let meta = null;
     if (file) { btn.textContent = "Lendo o PDF..."; meta = await aprInspectPdf(file); }
     const now = new Date().toISOString();
-    const base = { titulo, descricao, categoria, updated_by_name: (session && session.name) || "", updated_at: now };
+    const pedir = $apr("apr-f-pedir").checked;
+    const base = { titulo, descricao, categoria, pedir_leitura: pedir, updated_by_name: (session && session.name) || "", updated_at: now };
     const id = cur ? cur.id : crypto.randomUUID();
     if (!cur) {
       /* a linha nasce primeiro: o banco só aceita arquivo de uma apresentação que já existe */
@@ -618,6 +792,8 @@ async function aprSave() {
         if (upc.error) console.error("Erro ao enviar a capa:", upc.error); else { uploaded.push(coverPath); patch.cover_path = coverPath; }
       }
       Object.assign(patch, { file_path: filePath, file_name: file.name, file_size: file.size, page_count: meta.pages });
+      /* arquivo novo de uma apresentação que já pedia leitura: sobe a versão, e todos confirmam de novo (se a gestão deixou marcado) */
+      if (cur && cur.pedir_leitura && pedir && $apr("apr-f-reread").checked) patch.leitura_versao = (cur.leitura_versao || 1) + 1;
     }
     btn.textContent = "Salvando...";
     const { data, error } = await supabase.from("presentations").update(patch).eq("id", id).select("id");
