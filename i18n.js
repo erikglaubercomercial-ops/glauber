@@ -337,7 +337,7 @@ const I18N = {
     "nav.dashboard": "Dashboard", "nav.leads": "Leads", "nav.meusleads": "Meus leads", "nav.pipeline": "Pipeline", "permTable.leads": "Leads",
     "nav.leadsparados": "Leads Parados", "nav.cotacao": "Cotação", "nav.contratos": "Contratos",
     "nav.produtos": "Produtos", "nav.mincomissoes": "Minhas comissões", "nav.regras": "Regras e guias", "nav.relatorios": "Relatórios", "nav.financeiro": "Financeiro", "nav.mensagens": "Mensagens", "nav.matriculas": "Matrículas",
-    "nav.colaboradores": "Time", "nav.formularios": "Formulários", "nav.templates": "Templates", "nav.mkt": "MKT", "nav.whatsapp": "WhatsApp", "nav.linkbio": "Meus links", "nav.mapamental": "Mapa Mental",
+    "nav.colaboradores": "Time", "nav.formularios": "Formulários", "nav.templates": "Templates", "nav.mkt": "MKT", "nav.whatsapp": "WhatsApp", "nav.linkbio": "Meus links", "nav.mapamental": "Mapa Mental", "nav.apresentacoes": "Apresentações",
     "nav.areaaluno": "Portal do Aluno", "nav.usuarios": "Usuários", "nav.sair": "Sair",
     "nav.alunoLoginLink": "Tela de login do aluno",
 
@@ -1322,7 +1322,7 @@ const I18N = {
     "nav.dashboard": "Dashboard", "nav.leads": "Leads", "nav.meusleads": "My Leads", "nav.pipeline": "Pipeline", "permTable.leads": "Leads",
     "nav.leadsparados": "Stalled Leads", "nav.cotacao": "Quotes", "nav.contratos": "Contracts",
     "nav.produtos": "Products", "nav.mincomissoes": "My commissions", "nav.regras": "Rules & guides", "nav.relatorios": "Reports", "nav.financeiro": "Finance", "nav.mensagens": "Messages", "nav.matriculas": "Enrollments",
-    "nav.colaboradores": "Team", "nav.formularios": "Forms", "nav.templates": "Templates", "nav.mkt": "MKT", "nav.whatsapp": "WhatsApp", "nav.linkbio": "My links", "nav.mapamental": "Mind Map",
+    "nav.colaboradores": "Team", "nav.formularios": "Forms", "nav.templates": "Templates", "nav.mkt": "MKT", "nav.whatsapp": "WhatsApp", "nav.linkbio": "My links", "nav.mapamental": "Mind Map", "nav.apresentacoes": "Presentations",
     "nav.areaaluno": "Student Portal", "nav.usuarios": "Users", "nav.sair": "Sign out",
     "nav.alunoLoginLink": "Student login page",
 
@@ -2307,7 +2307,7 @@ const I18N = {
     "nav.dashboard": "Panel", "nav.leads": "Leads", "nav.meusleads": "Mis Leads", "nav.pipeline": "Embudo", "permTable.leads": "Leads",
     "nav.leadsparados": "Leads Detenidos", "nav.cotacao": "Cotizaciones", "nav.contratos": "Contratos",
     "nav.produtos": "Productos", "nav.mincomissoes": "Mis comisiones", "nav.regras": "Reglas y guías", "nav.relatorios": "Informes", "nav.financeiro": "Finanzas", "nav.mensagens": "Mensajes", "nav.matriculas": "Matrículas",
-    "nav.colaboradores": "Equipo", "nav.formularios": "Formularios", "nav.templates": "Plantillas", "nav.mkt": "MKT", "nav.whatsapp": "WhatsApp", "nav.linkbio": "Mis enlaces", "nav.mapamental": "Mapa Mental",
+    "nav.colaboradores": "Equipo", "nav.formularios": "Formularios", "nav.templates": "Plantillas", "nav.mkt": "MKT", "nav.whatsapp": "WhatsApp", "nav.linkbio": "Mis enlaces", "nav.mapamental": "Mapa Mental", "nav.apresentacoes": "Presentaciones",
     "nav.areaaluno": "Portal del Estudiante", "nav.usuarios": "Usuarios", "nav.sair": "Salir",
     "nav.alunoLoginLink": "Pantalla de acceso del estudiante",
 

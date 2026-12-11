@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="bio.css?v=1794442137">
 <link rel="stylesheet" href="regras-guias.css?v=1796262000">
 <link rel="stylesheet" href="relatorios.css?v=1796270000">
+<link rel="stylesheet" href="apresentacoes.css?v=1796949382">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 </head>
@@ -153,6 +154,11 @@
         <button class="nav-item nav-item-sub" data-view="mapamental" data-parent="mkt" id="nav-mapamental">
           <svg class="nav-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.3 11 16.7 6.2M7.3 13l9.4 4.8"/></svg>
           <span data-i18n="nav.mapamental">Mapa Mental</span>
+        </button>
+
+        <button class="nav-item nav-item-sub" data-view="apresentacoes" data-parent="mkt" id="nav-apresentacoes">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg>
+          <span data-i18n="nav.apresentacoes">Apresentações</span>
         </button>
 
         <button class="nav-item" data-view="appacomp" id="nav-appacomp" style="display:none;">
@@ -1500,8 +1506,18 @@
               <b>Mapa Mental</b>
               <small>Monte mapas mentais de criação livre: Tab cria um tópico ao lado, Enter cria um abaixo.</small>
             </button>
+            <button type="button" class="mkt-card" data-go="apresentacoes">
+              <span class="mkt-card-icon"><svg class="nav-icon" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg></span>
+              <b>Apresentações</b>
+              <small>Slides em PDF para reuniões internas e para apoiar as conversas com leads. Abra em tela cheia e apresente.</small>
+            </button>
           </div>
         </div>
+      </section>
+
+      <!-- APRESENTAÇÕES (MKT) -->
+      <section class="view" id="view-apresentacoes">
+        <div id="apr-root"></div>
       </section>
 
       <!-- WHATSAPP (caixa de entrada compartilhada) -->
@@ -3394,11 +3410,11 @@
   <script src="config.js?v=1794442137"></script>
   <script src="ver-como.js?v=1796130000"></script>
   <script src="auth.js?v=1794653347"></script>
-  <script src="i18n.js?v=1796270000"></script>
+  <script src="i18n.js?v=1796949382"></script>
   <script src="comparativo.js?v=1796260000"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1796946794"></script>
+  <script src="script.js?v=1796949382"></script>
   <script src="contratos-proposta.js?v=1796100600"></script>
   <script src="ficha-cliente.js?v=1796929349"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>
@@ -3408,6 +3424,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
   <script id="katex-js" defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
   <script src="mapa-mental.js?v=1794442137"></script>
+  <script src="apresentacoes.js?v=1796949382"></script>
   <script src="bio-shared.js?v=1794442137"></script>
   <script src="api-keys.js?v=1794442137"></script>
   <script src="time24.js?v=1794442137"></script>

@@ -31,8 +31,8 @@ function canAccessView(view) {
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";
-  /* MKT e Mapa Mental: ADM, Gerente e MKT editam; o Consultor só visualiza (o banco também só deixa ele ler) */
-  if (view === "mkt" || view === "mapamental") return ["ADM", "Gerente", "MKT", "Consultor"].includes(session.role);
+  /* MKT, Mapa Mental e Apresentações: ADM, Gerente e MKT editam; o Consultor só visualiza (o banco também só deixa ele ler) */
+  if (view === "mkt" || view === "mapamental" || view === "apresentacoes") return ["ADM", "Gerente", "MKT", "Consultor"].includes(session.role);
   /* Time: a Arena dos Times é para todo o time (competição); o cadastro de colaboradores segue a permissão do módulo */
   if (view === "colaboradores") return session.role !== "Influencer";
   if (view === "leadsparados") return session.role === "ADM" || session.role === "Gerente";
@@ -284,6 +284,7 @@ function switchView(view) {
   if (view === "escolas") renderEscolas();
   if (view === "appacomp") renderAppTracking();
   if (view === "mapamental" && typeof renderMindMapView === "function") renderMindMapView();
+  if (view === "apresentacoes" && typeof renderApresentacoes === "function") renderApresentacoes();
   if (view === "linkbio" && typeof renderLinkBio === "function") renderLinkBio();
   if (view === "whatsapp" && typeof renderWhatsApp === "function") renderWhatsApp();
   if (view === "usuarios" && typeof renderApiKeys === "function") renderApiKeys();
@@ -352,7 +353,7 @@ const DEFAULT_MENU_STRUCTURE = {
     { id: "captacao", items: [
       { id: "linkbio" },
       { id: "formularios" },
-      { id: "mkt", children: ["mapamental"] },
+      { id: "mkt", children: ["mapamental", "apresentacoes"] },
       { id: "appacomp" },
     ] },
     { id: "fin", items: [{ id: "financeiro" }, { id: "relatorios" }] },
@@ -423,6 +424,16 @@ function applyMenuStructure(structure) {
   /* Relatórios ainda fora do menu salvo pelo ADM: fica logo depois de Financeiro */
   const finEl = navElementFor("financeiro");
   if (relEl && finEl && !inStructure("relatorios")) nav.insertBefore(relEl, finEl.nextSibling);
+  /* Apresentações ainda fora do menu salvo pelo ADM: sub-item do MKT, logo depois de Mapa Mental (ou do próprio MKT) */
+  const aprEl = navElementFor("apresentacoes");
+  if (aprEl && !inStructure("apresentacoes")) {
+    const aprParent = navElementFor("mkt"), aprMapa = navElementFor("mapamental");
+    const aprAfter = aprMapa && aprMapa.dataset.parent === "mkt" ? aprMapa : aprParent;
+    if (aprAfter) {
+      aprEl.classList.add("nav-item-sub"); aprEl.dataset.parent = "mkt";
+      nav.insertBefore(aprEl, aprAfter.nextSibling);
+    }
+  }
 }
 
 function serializeMenuStructure() {
