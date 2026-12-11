@@ -14,7 +14,7 @@
 
   /* Chat interno (envio pelo número oficial, função wa-send): DESLIGADO até ser testado de ponta a ponta com o número real.
      Enquanto for false, o app segue como antes: o botão WhatsApp (wa.me) continua nas telas e o envio não é usado. */
-  var CHAT_INTERNO = false;
+  var CHAT_INTERNO = true;
 
   var POLL_LIST_MS = 20000, POLL_CHAT_MS = 8000, FOLLOWUP_EVERY = 3, LEADS_PAGE = 40, MSG_LIMIT = 200, IDS_CHUNK = 60;
   var CONV_COLS = "id,phone,contact_name,lead_id,consultor_id,is_test,unread,preview,last_message_at,last_inbound_at,created_at";
@@ -25,7 +25,7 @@
   var S = freshState();
   function freshState() {
     return {
-      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {},
+      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {}, virt: {},
       stages: {}, stageList: [],
       convs: [], convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
@@ -126,7 +126,17 @@
   }
 
   /* ---------------- conversas ---------------- */
-  function findConv(id) { for (var i = 0; i < S.convs.length; i++) if (S.convs[i].id === id) return S.convs[i]; return null; }
+  function findConv(id) { for (var i = 0; i < S.convs.length; i++) if (S.convs[i].id === id) return S.convs[i]; return S.virt[id] || null; }
+  /* lead que ainda não escreveu para o número oficial: abre a tela da conversa vazia (a conversa de verdade nasce quando ele escrever) */
+  function isVirtual(c) { return !!c && String(c.id).indexOf("lead:") === 0; }
+  function openLeadChat(leadId) {
+    var real = null; S.convs.forEach(function (c) { if (c.lead_id === leadId) real = c; });
+    if (real) { switchTab("conversas"); openChat(real.id); return; }
+    var l = S.leadsById[leadId]; if (!l) { openLeadSheet(leadId); return; }
+    var id = "lead:" + leadId;
+    S.virt[id] = { id: id, phone: C.leadDigits(l), contact_name: l.name, lead_id: leadId, consultor_id: l.consultor_id, is_test: false, unread: false, preview: "", last_message_at: l.created_at, last_inbound_at: null, created_at: l.created_at };
+    switchTab("conversas"); openChat(id);
+  }
   function convLead(c) { return c && c.lead_id ? S.leadsById[c.lead_id] || null : null; }
   function ownerOf(c) { return C.convOwnerId(c, convLead(c)); }
   function myConvs() { return S.convs.filter(function (c) { return !C.isQueueConv(c); }); }
@@ -263,6 +273,7 @@
   }
   function refreshMessages(initial) {
     var id = S.chat.id, tok = S.chat.token; if (!id) return Promise.resolve();
+    if (String(id).indexOf("lead:") === 0) { S.chat.msgs = []; S.chat.loaded = true; S.chat.error = false; if (initial) renderMessages(true); return Promise.resolve(); }
     return must(supabase.from("wa_messages").select("id,direction,body,msg_type,status,sent_by,created_at").eq("conversation_id", id)
       .order("created_at", { ascending: false }).limit(MSG_LIMIT), "mensagens").then(function (rows) {
       if (S.chat.token !== tok) return;
@@ -291,7 +302,8 @@
   function chatTitle(c) { return C.convTitle(c, convLead(c)); }
   /* por que não dá para responder agora ("" se dá). Quem decide de verdade é o banco (wa_enqueue_outbound); aqui é só para avisar antes. */
   function replyBlock(c) {
-    if (!CHAT_INTERNO || S.waConfigured === false) return "nao_configurado";
+    if (isVirtual(c)) return "sem_conversa";
+    if (!CHAT_INTERNO || (S.waConfigured === false && !(c && c.is_test))) return "nao_configurado";   /* conversa de teste não usa a Meta */
     if (c && !C.janelaAberta(c.last_inbound_at, Date.now())) return "fora_da_janela";
     return "";
   }
@@ -305,7 +317,8 @@
     $("chatSub").textContent = sub.filter(Boolean).join(" · ");
     $("chatAssign").hidden = !(queue && S.caps.assign);
     var note = $("chatNote");
-    if (!CHAT_INTERNO) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
+    if (isVirtual(c)) { note.hidden = false; note.className = "chat-note warn"; note.textContent = C.erroEnvio("sem_conversa"); }
+    else if (!CHAT_INTERNO) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
     else { var bloqueio = replyBlock(c); note.hidden = !bloqueio; note.className = "chat-note warn"; note.textContent = bloqueio ? C.erroEnvio(bloqueio) : ""; }
   }
   function openChat(id) {
@@ -347,6 +360,7 @@
     e.preventDefault();
     var ta = $("composerInput"), text = ta.value.trim(), c = findConv(S.chat.id); if (!c) return;
     if (S.chat.mode === "note") {
+      if (isVirtual(c)) { toast("Anote pelos detalhes do lead (botão i, no alto).", { ms: 4500 }); return; }
       if (!text) { toast("Escreva a nota antes de salvar."); return; }
       var btn = $("sendBtn"); btn.disabled = true;
       supabase.rpc("wa_add_note", { p_conv: c.id, p_body: text }).then(function (r) {
@@ -786,7 +800,7 @@
       if (w != null) meta.push(tag("esperando há " + C.fmtDuration(w), C.waitLevel(w)));
       if (S.caps.viewAll) meta.push(tag(l.consultor_id ? (l.consultor_id === S.me.id ? "Minha" : nameOf(l.consultor_id, "Outro consultor")) : "Sem consultor", l.consultor_id === S.me.id ? "mine" : ""));
       var late = fu && C.followupBucket(fu.due_at, now()) === "overdue";
-      body.appendChild(h("button", { type: "button", class: "list-item", onclick: function () { openLeadSheet(l.id); } }, avatar(l.name),
+      body.appendChild(h("button", { type: "button", class: "list-item", onclick: function () { openLeadChat(l.id); } }, avatar(l.name),
         h("span", { class: "li-main" },
           h("span", { class: "li-top" }, h("span", { class: "li-name" }, l.name), h("span", { class: "li-time" }, C.fmtListTime(l.created_at, now()))),
           h("span", { class: "li-prev" }, fu ? "Follow-up: " + C.fmtDateTime(fu.due_at, now()) + (late ? " (atrasado)" : "") : "Sem follow-up agendado"),

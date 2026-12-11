@@ -79,13 +79,18 @@ export function createHandler(deps) {
     if (!pedido || typeof pedido !== "object") return json(400, { ok: false, code: "pedido_invalido" });
 
     if (pedido.action === "status") return json(200, { ok: true, configured: configurado });
-    if (!configurado) return json(503, { ok: false, code: "nao_configurado" });
-
     const convId = typeof pedido.conversation_id === "string" ? pedido.conversation_id : "";
     const texto = typeof pedido.body === "string" ? pedido.body.trim() : "";
     if (!UUID.test(convId)) return json(400, { ok: false, code: "pedido_invalido" });
     if (!texto) return json(400, { ok: false, code: "mensagem_vazia" });
     if (texto.length > MAX_CHARS) return json(400, { ok: false, code: "mensagem_longa" });
+
+    /* sem os segredos da Meta, só conversa de TESTE passa (nela nada vai à Meta); qualquer outra para aqui, sem gravar nada */
+    if (!configurado) {
+      const teste = await doFetch(supaUrl + "/rest/v1/wa_conversations?select=is_test&id=eq." + convId, { method: "GET", headers: comLogin(req) })
+        .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+      if (!Array.isArray(teste) || !teste[0] || teste[0].is_test !== true) return json(503, { ok: false, code: "nao_configurado" });
+    }
 
     /* 1) o banco decide (permissão e janela de 24 h) e grava a mensagem como "na fila" */
     const enf = await rpc("wa_enqueue_outbound", { p_conv: convId, p_body: texto }, comLogin(req));

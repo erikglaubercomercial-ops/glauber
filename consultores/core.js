@@ -124,6 +124,7 @@
   }
   /* códigos que a função wa-send devolve → texto para o consultor (nunca o erro cru da Meta) */
   var ERRO_ENVIO = {
+    sem_conversa: "Ainda não há conversa com este lead. Ela começa quando ele escrever para o número oficial da Peregrinos (a Meta só permite responder depois da mensagem do cliente).",
     nao_configurado: "O envio pelo número oficial ainda não está ligado. Por enquanto você lê e anota; sua mensagem continua escrita aqui.",
     fora_da_janela: "Já passaram 24 h desde a última mensagem do cliente. Só dá para responder com um modelo aprovado pela Meta, que ainda não está cadastrado. Use a nota interna.",
     sem_acesso: "Esta conversa não está com você. Peça para a gestão atribuir a conversa a você.",

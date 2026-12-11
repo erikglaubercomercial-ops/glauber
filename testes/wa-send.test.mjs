@@ -71,12 +71,25 @@ test("sem login (sem Bearer): 401 e nada é chamado", async () => {
 });
 
 test("sem segredos: 503 nao_configurado e NADA é gravado nem enviado", async () => {
-  const net = rede(nada);
+  const net = rede((url) => (url.includes("/rest/v1/wa_conversations") ? resposta(200, [{ is_test: false }]) : nada()));
   const h = createHandler({ env: { SUPABASE_URL: SUPA }, fetch: net.fetch });
   const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
   assert.equal(r.status, 503);
   assert.equal((await r.json()).code, "nao_configurado");
-  assert.equal(net.chamadas.length, 0);
+  assert.ok(net.chamadas.every((c) => c.opts.method === "GET"), "só consulta; nada gravado");
+});
+
+test("sem segredos, conversa de TESTE passa sem chamar a Meta", async () => {
+  const net = rede((url) => {
+    if (url.includes("/rest/v1/wa_conversations")) return resposta(200, [{ is_test: true }]);
+    if (rpcDe(url) === "wa_enqueue_outbound") return resposta(200, [{ message_id: MSG, phone: "90000000011", is_test: true, lead_id: null }]);
+    if (url.startsWith("https://graph.facebook.com/")) return nada();
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: { SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: CHAVE_SERVICO }, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "Oi" }));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).simulado, true);
 });
 
 test("pedido inválido (conversa que não é código, texto vazio, texto longo): nenhuma chamada", async () => {
