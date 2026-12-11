@@ -108,6 +108,11 @@
     return (DDI[lead.country_code || "BR"] || "55") + ddd + num;
   }
   function validDigits(d) { d = digits(d); return d.length >= 8 && d.length <= 15 ? d : ""; }
+  function waLink(d, text) {
+    var v = validDigits(d);
+    if (!v) return "";
+    return "https://wa.me/" + v + (text ? "?text=" + encodeURIComponent(text) : "");
+  }
   function telLink(d) { var v = validDigits(d); return v ? "tel:+" + v : ""; }
 
   /* ---------------- envio pelo número oficial ---------------- */
@@ -367,7 +372,7 @@
     QUICK_GROUPS: QUICK_GROUPS, FOLLOWUP_KINDS: FOLLOWUP_KINDS, REMIND_OPTIONS: REMIND_OPTIONS, APP_ROLES: APP_ROLES,
     norm: norm, digits: digits, truncate: truncate, matchesQuery: matchesQuery,
     capsFor: capsFor, firstName: firstName, fillName: fillName, insertAtCaret: insertAtCaret,
-    leadDigits: leadDigits, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
+    leadDigits: leadDigits, waLink: waLink, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
     dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
     isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, convOwnerId: convOwnerId,
     convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,

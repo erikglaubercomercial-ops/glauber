@@ -5,11 +5,16 @@
    Texto de cliente e de colega NUNCA vira HTML: tudo entra na tela por textContent (função h()).
    Conversas internas: o consultor lê, responde e anota pelo número oficial da Peregrinos, sem sair do app.
    O envio passa pela função wa-send, que confere quem é o dono da conversa e a janela de 24 h no banco e chama a Meta.
-   Enquanto o número não estiver ligado no servidor, o app avisa e não envia nada (nada é gravado).
+   O chat interno está DESLIGADO (CHAT_INTERNO = false) até ser testado com o número oficial. Enquanto isso o app
+   segue como antes: botão WhatsApp (wa.me) nas telas e nenhum envio pelo app.
    ============================================================ */
 (function () {
   "use strict";
   var C = window.ConsultoresCore;
+
+  /* Chat interno (envio pelo número oficial, função wa-send): DESLIGADO até ser testado de ponta a ponta com o número real.
+     Enquanto for false, o app segue como antes: o botão WhatsApp (wa.me) continua nas telas e o envio não é usado. */
+  var CHAT_INTERNO = false;
 
   var POLL_LIST_MS = 20000, POLL_CHAT_MS = 8000, FOLLOWUP_EVERY = 3, LEADS_PAGE = 40, MSG_LIMIT = 200, IDS_CHUNK = 60;
   var CONV_COLS = "id,phone,contact_name,lead_id,consultor_id,is_test,unread,preview,last_message_at,last_inbound_at,created_at";
@@ -286,7 +291,7 @@
   function chatTitle(c) { return C.convTitle(c, convLead(c)); }
   /* por que não dá para responder agora ("" se dá). Quem decide de verdade é o banco (wa_enqueue_outbound); aqui é só para avisar antes. */
   function replyBlock(c) {
-    if (S.waConfigured === false) return "nao_configurado";
+    if (!CHAT_INTERNO || S.waConfigured === false) return "nao_configurado";
     if (c && !C.janelaAberta(c.last_inbound_at, Date.now())) return "fora_da_janela";
     return "";
   }
@@ -299,9 +304,9 @@
     if (S.caps.viewAll) sub.push(queue ? "sem consultor" : (owner ? (owner === S.me.id ? "com você" : "com " + nameOf(owner, "outro consultor")) : ""));
     $("chatSub").textContent = sub.filter(Boolean).join(" · ");
     $("chatAssign").hidden = !(queue && S.caps.assign);
-    var note = $("chatNote"), bloqueio = replyBlock(c);
-    if (bloqueio) { note.hidden = false; note.className = "chat-note warn"; note.textContent = C.erroEnvio(bloqueio); }
-    else note.hidden = true;
+    var note = $("chatNote");
+    if (!CHAT_INTERNO) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
+    else { var bloqueio = replyBlock(c); note.hidden = !bloqueio; note.className = "chat-note warn"; note.textContent = bloqueio ? C.erroEnvio(bloqueio) : ""; }
   }
   function openChat(id) {
     var c = findConv(id); if (!c) return Promise.resolve();
@@ -351,6 +356,7 @@
         .then(function () { btn.disabled = false; });
       return;
     }
+    if (!CHAT_INTERNO) { toast("O envio pelo WhatsApp oficial ainda não está ligado. Use a nota interna ou agende um follow-up.", { ms: 5200 }); return; }
     if (!text) return;
     var bloqueio = replyBlock(c);
     if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
@@ -557,7 +563,7 @@
   }
   function renderLeadSheet(d) {
     var lead = d.lead, body = clear($("sheetBody")), top = 0, st = d.deal && S.stages[d.deal.stage], stage = st ? st.label : (lead.status || "");
-    var digits = C.leadDigits(lead), tel = C.telLink(digits), conv = null;
+    var digits = C.leadDigits(lead), wa = C.waLink(digits), tel = C.telLink(digits), conv = null;
     S.convs.forEach(function (c) { if (c.lead_id === lead.id) conv = c; });
     var owner = lead.consultor_id;
     setSheetText(lead.name, "");
@@ -567,14 +573,14 @@
     if (S.caps.viewAll) tags.push(tag(owner ? (owner === S.me.id ? "Com você" : "Com " + nameOf(owner, "outro consultor")) : "Sem consultor"));
     body.appendChild(h("div", { class: "tag-row" }, tags));
     var actions = [];
-    if (conv) actions.push(h("button", { class: "btn btn-azul", type: "button", onclick: function () {
+    actions.push(wa ? h("a", { class: "btn btn-azul", href: wa, target: "_blank", rel: "noopener noreferrer", onclick: function () { markContacted(lead.id); } }, ic("chat"), "WhatsApp") : h("button", { class: "btn", type: "button", disabled: true }, ic("chat"), "Sem telefone"));
+    if (tel) actions.push(h("a", { class: "btn", href: tel }, ic("phone"), "Ligar"));
+    if (conv) actions.push(h("button", { class: "btn", type: "button", onclick: function () {
       if (S.chat.id === conv.id) { closeSheet(); return; }
       closeSheet(isNarrow() ? { keepEntry: true, noFocus: true } : { noFocus: true }); switchTab("conversas"); openChat(conv.id);
     } }, ic("chat"), "Conversa"));
-    else actions.push(h("button", { class: "btn", type: "button", disabled: true, title: "A conversa aparece quando o cliente escrever para o número da Peregrinos" }, ic("chat"), "Sem conversa ainda"));
-    if (tel) actions.push(h("a", { class: "btn", href: tel }, ic("phone"), "Ligar"));
     body.appendChild(h("div", { class: "sheet-section" }, h("div", { class: "row-actions" }, actions),
-      conv ? null : h("p", { class: "hint" }, "Ainda não há conversa com este lead. Ela aparece aqui quando ele escrever para o número da Peregrinos.")));
+      wa ? h("p", { class: "hint" }, "O botão WhatsApp abre o WhatsApp do seu celular, como no CRM do computador.") : null));
     var kv = [["Telefone", lead.phone || C.fmtPhone(digits) || "—"], ["E-mail", lead.email || "—"], ["Categoria", lead.category || "—"], ["Pretende vir", lead.pretende_vir || "—"], ["Como conheceu", lead.como_conheceu || "—"]];
     body.appendChild(h("div", { class: "sheet-section" }, h("dl", { class: "kv" }, kv.map(function (p) { return h("div", null, h("dt", null, p[0]), h("dd", null, p[1])); }))));
     /* follow-ups do lead */
@@ -926,8 +932,7 @@
     S.timers.list = setInterval(tick, POLL_LIST_MS);
     S.timers.chat = setInterval(function () { if (!document.hidden && S.chat.id && !S.busy.chat) { S.busy.chat = true; refreshMessages(false).then(function () { S.busy.chat = false; }, function () { S.busy.chat = false; }); } }, POLL_CHAT_MS);
     S.timers.clock = setInterval(function () { if (!document.hidden && S.me) { renderConvList(); renderQueue(); renderFollowups(); } }, 60000);
-    S.timers.send = setInterval(function () { if (!document.hidden && S.me) loadSendStatus(); }, 120000);
-    loadSendStatus();
+    if (CHAT_INTERNO) { S.timers.send = setInterval(function () { if (!document.hidden && S.me) loadSendStatus(); }, 120000); loadSendStatus(); }
   }
   function stopPolling() { Object.keys(S.timers).forEach(function (k) { clearInterval(S.timers[k]); }); S.timers = {}; }
   function tick(force) {

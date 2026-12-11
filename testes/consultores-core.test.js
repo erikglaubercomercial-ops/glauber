@@ -74,8 +74,10 @@ t("texto da resposta rápida entra na caixa sem apagar o que já foi escrito", (
 });
 
 /* ---------------- telefone ---------------- */
-t("não existe mais link para o WhatsApp do celular: a conversa é só dentro do app", () => {
-  assert.strictEqual(C.waLink, undefined);
+t("link do WhatsApp só com dígitos válidos (nunca texto do cliente na URL)", () => {
+  assert.strictEqual(C.waLink("5511900000001"), "https://wa.me/5511900000001");
+  assert.strictEqual(C.waLink("+55 (11) 90000-0001", "Oi, Maria! 100% & mais"), "https://wa.me/5511900000001?text=Oi%2C%20Maria!%20100%25%20%26%20mais");
+  ["", "123", "abc", null, "1234567890123456"].forEach(v => assert.strictEqual(C.waLink(v), "", String(v)));
   assert.strictEqual(C.telLink("5511900000001"), "tel:+5511900000001");
   assert.strictEqual(C.telLink("12"), "");
 });
