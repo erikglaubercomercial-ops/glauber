@@ -268,6 +268,8 @@ function initNavigation() {
 
 function switchView(view) {
   if (!canAccessView(view)) return;
+  /* o botão "WhatsApp" do menu agora abre o WhatsApp Peregrinos Consultores (app dos consultores), em vez da tela antiga */
+  if (view === "whatsapp") { window.open("/consultores/", "_blank", "noopener"); if (localStorage.getItem(CURRENT_VIEW_KEY) === "whatsapp") localStorage.removeItem(CURRENT_VIEW_KEY); return; }
   closeRowMenu();
   if (currentView === "pipeline" && view !== "pipeline") boardScrollPark();   /* guarda a rolagem do quadro antes de a tela ser escondida */
   currentView = view;
