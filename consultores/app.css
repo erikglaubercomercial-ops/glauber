@@ -356,3 +356,9 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
   .toast, body.chat-open .toast { bottom: 28px; }
   .menu { right: max(10px, calc(50% - 630px)); }
 }
+
+/* modelos de primeiro contato */
+.chat-note-btn { margin-left: 8px; vertical-align: middle; }
+.tpl-preview { background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; color: var(--ink); }
+.tpl-hint { margin-bottom: 14px; }
+#sheetBody .tpl-preview ~ .btn-block, #sheetBody .btn-block + .btn-block { margin-top: 8px; }

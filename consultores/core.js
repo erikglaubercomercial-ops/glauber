@@ -124,9 +124,13 @@
   }
   /* códigos que a função wa-send devolve → texto para o consultor (nunca o erro cru da Meta) */
   var ERRO_ENVIO = {
-    sem_conversa: "Ainda não há conversa com este lead. Ela começa quando ele escrever para o número oficial da Peregrinos (a Meta só permite responder depois da mensagem do cliente).",
+    sem_conversa: "Este lead ainda não escreveu para o número oficial. Para puxar a conversa, use um modelo de primeiro contato aprovado pela Meta.",
     nao_configurado: "O envio pelo número oficial ainda não está ligado. Por enquanto você lê e anota; sua mensagem continua escrita aqui.",
-    fora_da_janela: "Já passaram 24 h desde a última mensagem do cliente. Só dá para responder com um modelo aprovado pela Meta, que ainda não está cadastrado. Use a nota interna.",
+    fora_da_janela: "Já passaram 24 h desde a última mensagem do cliente. Para voltar a falar com ele, use um modelo aprovado pela Meta.",
+    modelo_indisponivel: "Esse modelo ainda não foi aprovado pela Meta. Escolha outro ou use a nota interna.",
+    modelo_recente: "Você já enviou um modelo para esta pessoa nas últimas 24 h. Espere ela responder.",
+    parametros_invalidos: "Confira os campos do modelo: o nome do lead e o seu nome, com até 60 letras cada.",
+    lead_invalido: "Não achei este lead. Atualize a tela e tente de novo.",
     sem_acesso: "Esta conversa não está com você. Peça para a gestão atribuir a conversa a você.",
     sem_login: "Sua sessão expirou. Entre de novo para enviar.",
     mensagem_vazia: "Escreva a mensagem antes de enviar.",
@@ -138,6 +142,17 @@
   };
   function erroEnvio(codigo) {
     return Object.prototype.hasOwnProperty.call(ERRO_ENVIO, codigo) ? ERRO_ENVIO[codigo] : ERRO_ENVIO.erro_interno;
+  }
+  /* modelo da Meta: troca {{1}}, {{2}}... pelos dados (mesma regra do banco: espaços juntos, até 60 caracteres, nada vazio) */
+  function cleanTemplateParam(v) { return str(v).replace(/\s+/g, " ").trim(); }
+  function templateParamsOk(values, labels) {
+    if (!Array.isArray(values) || !Array.isArray(labels) || values.length !== labels.length) return false;
+    return values.every(function (v) { var t = cleanTemplateParam(v); return t.length >= 1 && t.length <= 60; });
+  }
+  function fillTemplate(body, values) {
+    var text = str(body);
+    (values || []).forEach(function (v, i) { text = text.split("{{" + (i + 1) + "}}").join(cleanTemplateParam(v)); });
+    return text;
   }
   function fmtPhone(d) {
     d = digits(d);
@@ -373,7 +388,7 @@
     QUICK_GROUPS: QUICK_GROUPS, FOLLOWUP_KINDS: FOLLOWUP_KINDS, REMIND_OPTIONS: REMIND_OPTIONS, APP_ROLES: APP_ROLES,
     norm: norm, digits: digits, truncate: truncate, matchesQuery: matchesQuery,
     capsFor: capsFor, firstName: firstName, fillName: fillName, insertAtCaret: insertAtCaret,
-    leadDigits: leadDigits, waLink: waLink, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
+    leadDigits: leadDigits, fillTemplate: fillTemplate, templateParamsOk: templateParamsOk, cleanTemplateParam: cleanTemplateParam, waLink: waLink, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
     dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
     isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, convOwnerId: convOwnerId,
     convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,

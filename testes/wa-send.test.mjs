@@ -235,3 +235,128 @@ test("a versão da API pode ser trocada pelo segredo WHATSAPP_API_VERSION", asyn
   await h(pedido({ conversation_id: CONV, body: "Oi" }));
   assert.equal(net.chamadas[1].url, "https://graph.facebook.com/v99.0/" + PHONE_ID + "/messages");
 });
+
+/* ---------------- modelos (templates) ---------------- */
+const LEAD = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
+const LINHA_MODELO = { msg_id: MSG, conv_id: CONV, to_phone: "5511900000001", conv_is_test: false, conv_lead_id: LEAD, tpl_language: "pt_BR", tpl_name: "primeiro_contato_lead_novo", tpl_params: ["Maria", "Ana"] };
+const PEDIDO_MODELO = { action: "template", template: "primeiro_contato_lead_novo", params: ["Maria", "Ana"], lead_id: LEAD, phone: "5511900000001" };
+
+test("modelo: o banco aprova, a Meta recebe o template com os dois dados e o resultado é gravado", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_template") return resposta(200, [LINHA_MODELO]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(200, { messages: [{ id: "wamid.MODELO" }] });
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido(PEDIDO_MODELO));
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.ok, true); assert.equal(j.conversation_id, CONV); assert.equal(j.status, "sent");
+  const rpc1 = corpoDe(net.chamadas[0]);
+  assert.deepEqual(rpc1, { p_conv: null, p_lead: LEAD, p_phone: "5511900000001", p_template: "primeiro_contato_lead_novo", p_params: ["Maria", "Ana"] });
+  assert.equal(net.chamadas[0].opts.headers.Authorization, LOGIN, "o banco recebe o login de quem pediu");
+  const meta = corpoDe(net.chamadas[1]);
+  assert.equal(meta.type, "template"); assert.equal(meta.to, "5511900000001");
+  assert.equal(meta.template.name, "primeiro_contato_lead_novo"); assert.equal(meta.template.language.code, "pt_BR");
+  assert.deepEqual(meta.template.components[0].parameters, [{ type: "text", text: "Maria" }, { type: "text", text: "Ana" }]);
+  assert.equal(net.chamadas[1].opts.headers.Authorization, "Bearer " + TOKEN);
+  const grava = corpoDe(net.chamadas[2]);
+  assert.equal(grava.p_status, "sent"); assert.equal(grava.p_wa_message_id, "wamid.MODELO");
+});
+
+test("modelo em conversa que já existe: manda conversation_id e não manda telefone", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_template") return resposta(200, [LINHA_MODELO]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(200, { messages: [{ id: "wamid.M2" }] });
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ action: "template", template: "retomada_contato", params: ["Maria", "Ana"], conversation_id: CONV }));
+  assert.equal(r.status, 200);
+  const rpc1 = corpoDe(net.chamadas[0]);
+  assert.equal(rpc1.p_conv, CONV); assert.equal(rpc1.p_lead, null); assert.equal(rpc1.p_phone, null);
+});
+
+test("modelo recusado pelo banco devolve só o código curto e não chama a Meta", async () => {
+  for (const [msg, status] of [["modelo_indisponivel", 409], ["modelo_recente", 409], ["parametros_invalidos", 400], ["sem_acesso", 403], ["telefone_invalido", 422]]) {
+    const net = rede((url) => {
+      if (rpcDe(url) === "wa_enqueue_template") return resposta(400, { message: msg, code: "P0001" });
+      return nada();
+    });
+    const h = createHandler({ env: ENV, fetch: net.fetch });
+    const r = await h(pedido(PEDIDO_MODELO));
+    assert.equal(r.status, status, msg);
+    assert.equal((await r.json()).code, msg);
+    assert.equal(net.chamadas.length, 1);
+  }
+});
+
+test("modelo: pedido malformado é recusado sem chamar nada", async () => {
+  const ruins = [
+    { action: "template", template: "Nome Inválido", params: ["a"], lead_id: LEAD, phone: "5511900000001" },
+    { action: "template", template: "retomada_contato", params: "Maria", lead_id: LEAD, phone: "5511900000001" },
+    { action: "template", template: "retomada_contato", params: [], lead_id: LEAD, phone: "5511900000001" },
+    { action: "template", template: "retomada_contato", params: ["a", 2], lead_id: LEAD, phone: "5511900000001" },
+    { action: "template", template: "retomada_contato", params: ["a"] },
+    { action: "template", template: "retomada_contato", params: ["a"], lead_id: LEAD, conversation_id: CONV, phone: "5511900000001" },
+    { action: "template", template: "retomada_contato", params: ["a"], lead_id: "nao-e-uuid", phone: "5511900000001" },
+    { action: "template", template: "retomada_contato", params: ["a"], lead_id: LEAD, phone: "abc" }
+  ];
+  for (const corpo of ruins) {
+    const net = rede(nada);
+    const h = createHandler({ env: ENV, fetch: net.fetch });
+    const r = await h(pedido(corpo));
+    assert.equal(r.status, 400, JSON.stringify(corpo));
+    assert.equal(net.chamadas.length, 0);
+  }
+});
+
+test("modelo sem segredos: lead sem conversa dá 503 sem gravar nada; conversa real também", async () => {
+  const net = rede((url) => (url.includes("/rest/v1/wa_conversations") ? resposta(200, [{ is_test: false }]) : nada()));
+  const h = createHandler({ env: { SUPABASE_URL: SUPA }, fetch: net.fetch });
+  let r = await h(pedido(PEDIDO_MODELO));
+  assert.equal(r.status, 503); assert.equal((await r.json()).code, "nao_configurado");
+  r = await h(pedido({ action: "template", template: "retomada_contato", params: ["a", "b"], conversation_id: CONV }));
+  assert.equal(r.status, 503);
+  assert.ok(net.chamadas.every((c) => c.opts.method === "GET"));
+});
+
+test("modelo em conversa de TESTE sem segredos: simulado, não chama a Meta", async () => {
+  const net = rede((url) => {
+    if (url.includes("/rest/v1/wa_conversations")) return resposta(200, [{ is_test: true }]);
+    if (rpcDe(url) === "wa_enqueue_template") return resposta(200, [Object.assign({}, LINHA_MODELO, { conv_is_test: true })]);
+    if (url.startsWith("https://graph.facebook.com/")) return nada();
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: { SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: CHAVE_SERVICO }, fetch: net.fetch });
+  const r = await h(pedido({ action: "template", template: "retomada_contato", params: ["a", "b"], conversation_id: CONV }));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).simulado, true);
+  assert.equal(net.chamadas.filter((c) => c.url.startsWith("https://graph.facebook.com/")).length, 0);
+});
+
+test("modelo recusado pela Meta: marca falhou com o código e responde envio_recusado sem vazar o texto da Meta", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_template") return resposta(200, [LINHA_MODELO]);
+    if (url.startsWith("https://graph.facebook.com/")) return resposta(400, { error: { code: 132001, message: "Template name does not exist com dado secreto 5511900000001" } });
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido(PEDIDO_MODELO));
+  assert.equal(r.status, 502);
+  const texto = await r.text();
+  assert.ok(texto.includes("envio_recusado")); assert.ok(!texto.includes("secreto")); assert.ok(!texto.includes(TOKEN));
+  assert.equal(corpoDe(net.chamadas[2]).p_status, "failed"); assert.equal(corpoDe(net.chamadas[2]).p_erro, "132001");
+});
+
+test("modelo: falha de rede na Meta marca falhou (rede)", async () => {
+  const net = rede((url) => {
+    if (rpcDe(url) === "wa_enqueue_template") return resposta(200, [LINHA_MODELO]);
+    if (url.startsWith("https://graph.facebook.com/")) return new Error("fora do ar");
+    return new Response(null, { status: 204 });
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido(PEDIDO_MODELO));
+  assert.equal(r.status, 502); assert.equal((await r.json()).code, "rede");
+  assert.equal(corpoDe(net.chamadas[2]).p_erro, "rede");
+});

@@ -291,4 +291,23 @@ t("filtro de busca do banco: sem caractere que quebre ou injete outro filtro", (
   assert.ok(C.leadSearchFilter("jo@ex.com").includes("email.ilike.%jo@ex.com%"));
 });
 
+t("modelos da Meta: preenche {{1}} e {{2}}, junta espaços e valida os dados", () => {
+  const body = "Oi, {{1}}! Aqui é o(a) {{2}}.";
+  assert.strictEqual(C.fillTemplate(body, ["Maria", "Ana"]), "Oi, Maria! Aqui é o(a) Ana.");
+  assert.strictEqual(C.fillTemplate(body, ["  Maria   Souza ", "Ana"]), "Oi, Maria Souza! Aqui é o(a) Ana.");
+  assert.strictEqual(C.fillTemplate("{{1}} e {{1}}", ["X"]), "X e X", "o mesmo campo pode aparecer mais de uma vez");
+  assert.strictEqual(C.fillTemplate(null, ["a"]), "");
+  const labels = ["Nome do lead", "Seu nome"];
+  assert.strictEqual(C.templateParamsOk(["Maria", "Ana"], labels), true);
+  assert.strictEqual(C.templateParamsOk(["Maria"], labels), false, "faltou um dado");
+  assert.strictEqual(C.templateParamsOk(["Maria", "   "], labels), false, "dado só com espaços");
+  assert.strictEqual(C.templateParamsOk(["Maria", "x".repeat(61)], labels), false, "mais de 60 caracteres");
+  assert.strictEqual(C.templateParamsOk(["Maria", "x".repeat(60)], labels), true);
+  assert.strictEqual(C.templateParamsOk("Maria", labels), false);
+  assert.match(C.erroEnvio("modelo_indisponivel"), /aprovado pela Meta/);
+  assert.match(C.erroEnvio("modelo_recente"), /24 h/);
+  assert.match(C.erroEnvio("parametros_invalidos"), /60 letras/);
+  assert.match(C.erroEnvio("sem_conversa"), /modelo/);
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));

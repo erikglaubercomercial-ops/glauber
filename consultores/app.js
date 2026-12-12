@@ -25,7 +25,7 @@
   var S = freshState();
   function freshState() {
     return {
-      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {}, virt: {},
+      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {}, virt: {}, templates: [],
       stages: {}, stageList: [],
       convs: [], convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
@@ -320,6 +320,83 @@
     if (isVirtual(c)) { note.hidden = false; note.className = "chat-note warn"; note.textContent = C.erroEnvio("sem_conversa"); }
     else if (!CHAT_INTERNO) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
     else { var bloqueio = replyBlock(c); note.hidden = !bloqueio; note.className = "chat-note warn"; note.textContent = bloqueio ? C.erroEnvio(bloqueio) : ""; }
+    if (!note.hidden && podeUsarModelo(c, replyBlock(c))) {
+      note.appendChild(h("button", { class: "btn btn-sm chat-note-btn", type: "button", onclick: function () { openTemplateSheet(); } }, "Usar modelo"));
+    }
+  }
+  /* modelo (template aprovado pela Meta): único jeito de puxar conversa com lead que não escreveu ou de voltar depois de 24 h */
+  function podeUsarModelo(c, bloqueio) {
+    if (!CHAT_INTERNO || !c) return false;
+    if (S.waConfigured === false && !c.is_test) return false;
+    return isVirtual(c) || bloqueio === "fora_da_janela";
+  }
+  function loadTemplates() {
+    return must(supabase.from("wa_templates").select("name,label,uso,body,param_labels,meta_status,language,ordem").order("ordem"), "modelos").then(function (rows) {
+      S.templates = rows || [];
+    }, function (e) { logErr("modelos", e); });
+  }
+  function openTemplateSheet() {
+    var c = findConv(S.chat.id); if (!c) return;
+    openSheet({ key: "template", title: "Usar um modelo", sub: "A Meta só deixa iniciar a conversa com um modelo aprovado.", render: function (body) { renderTemplateList(body, c); } });
+  }
+  function renderTemplateList(body, c) {
+    clear(body);
+    var list = S.templates.filter(function (t) { return t.meta_status === "aprovado" || c.is_test; });
+    if (!list.length) { body.appendChild(stateBox("Nenhum modelo aprovado ainda", "Os modelos de primeiro contato estão em aprovação na Meta. Quando forem aprovados, aparecem aqui.")); return; }
+    var box = h("div", { class: "assign-list" });
+    list.forEach(function (t) {
+      box.appendChild(h("button", { class: "assign-opt", type: "button", onclick: function () { renderTemplateForm(body, c, t); } },
+        h("span", null, h("b", null, t.label, t.meta_status !== "aprovado" ? tag("só teste") : null), h("span", null, t.uso))));
+    });
+    body.appendChild(box);
+  }
+  function renderTemplateForm(body, c, t) {
+    clear(body);
+    var lead = convLead(c), meName = C.firstName(S.me && S.me.name);
+    var guess = C.firstName(lead ? lead.name : c.contact_name);
+    var values = [guess, meName], inputs = [], preview = h("div", { class: "tpl-preview", "aria-live": "polite" }), err = h("div", { class: "form-alert error", role: "alert", hidden: true });
+    function refresh() { values = inputs.map(function (i) { return i.value; }); preview.textContent = C.fillTemplate(t.body, values); }
+    body.appendChild(h("p", { class: "hint tpl-hint" }, "Confira o texto e os nomes. É exatamente isto que o cliente vai receber."));
+    t.param_labels.forEach(function (label, i) {
+      var inp = h("input", { type: "text", id: "tplP" + i, maxlength: "60", autocomplete: "off", value: values[i] || "" }); inp.value = values[i] || "";
+      inp.addEventListener("input", refresh); inputs.push(inp);
+      body.appendChild(h("div", { class: "field" }, h("label", { for: "tplP" + i }, label), inp));
+    });
+    body.appendChild(h("div", { class: "field" }, h("span", { class: "field-label" }, "Prévia"), preview));
+    body.appendChild(err);
+    var send = h("button", { class: "btn btn-primary btn-block", type: "button" }, "Enviar modelo");
+    send.addEventListener("click", function () {
+      refresh(); err.hidden = true;
+      if (!C.templateParamsOk(values, t.param_labels)) { err.textContent = C.erroEnvio("parametros_invalidos"); err.hidden = false; return; }
+      send.disabled = true;
+      enviarModelo(c, t, values).then(function (ok) { if (!ok) send.disabled = false; });
+    });
+    body.appendChild(send);
+    body.appendChild(h("button", { class: "btn btn-block", type: "button", onclick: function () { renderTemplateList(body, c); } }, "Escolher outro modelo"));
+    refresh();
+  }
+  function enviarModelo(c, t, values) {
+    var pedido = { action: "template", template: t.name, params: values.map(C.cleanTemplateParam) };
+    if (isVirtual(c)) {
+      if (!/^[0-9]{6,15}$/.test(c.phone || "")) { toast(C.erroEnvio("telefone_invalido"), { error: true, ms: 6000 }); return Promise.resolve(false); }
+      pedido.lead_id = c.lead_id; pedido.phone = c.phone;
+    } else pedido.conversation_id = c.id;
+    if (S.sending[c.id]) return Promise.resolve(false);
+    S.sending[c.id] = true;
+    var leadId = c.lead_id, virt = isVirtual(c);
+    return supabase.functions.invoke("wa-send", { body: pedido }).then(function (r) {
+      if (r.error) return codigoDoErro(r.error).then(function (codigo) { toast(C.erroEnvio(codigo), { error: true, ms: 6000 }); return false; });
+      var convId = r.data && r.data.conversation_id;
+      toast("Modelo enviado.");
+      closeSheet({ noFocus: true });
+      if (leadId) markContacted(leadId);
+      return refreshConvs({ silent: true }).catch(function () {}).then(function () {
+        if (virt && convId && S.chat.id === c.id) { delete S.virt[c.id]; openChat(convId); }
+        else if (S.chat.id === c.id) { S.chat.stick = true; refreshMessages(false).catch(function () {}); }
+        return true;
+      });
+    }).catch(function (err) { logErr("modelo", err); toast(C.erroEnvio("rede"), { error: true, ms: 6000 }); return false; })
+      .then(function (ok) { S.sending[c.id] = false; return ok; });
   }
   function openChat(id) {
     var c = findConv(id); if (!c) return Promise.resolve();
@@ -401,7 +478,7 @@
   function loadSendStatus() {
     return supabase.functions.invoke("wa-send", { body: { action: "status" } }).then(function (r) {
       S.waConfigured = !r.error && !!(r.data && r.data.configured);
-    }, function (e) { logErr("status do envio", e); S.waConfigured = false; }).then(function () {
+    }, function (e) { logErr("status do envio", e); S.waConfigured = false; }).then(function () { return loadTemplates(); }).then(function () {
       if (S.chat.id) { renderChatHead(); setMode(S.chat.mode); }
     });
   }

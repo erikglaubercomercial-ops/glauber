@@ -12,6 +12,10 @@
 
    Pedidos:  { action: "status" }                  → { ok, configured }
              { conversation_id, body }             → { ok, message_id, status }
+             { action: "template", template, params: [..], conversation_id }          → { ok, message_id, conversation_id, status }
+             { action: "template", template, params: [..], lead_id, phone }           (lead sem conversa: o banco a cria)
+             Modelo (template) é o único jeito de puxar conversa ou voltar depois de 24 h; o banco só aceita modelo APROVADO na Meta
+             (wa_enqueue_template, migração 174).
    Os erros devolvem só um código curto: nunca o texto da Meta, o token, o telefone ou o conteúdo da mensagem.
    Nenhum dado de cliente vai para o log. */
 
@@ -27,7 +31,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TELEFONE = /^[0-9]{6,15}$/;
 const MAX_CHARS = 4000;
 /* mensagens que o banco levanta (texto exato) → status HTTP da resposta */
-const ERROS_DO_BANCO = { sem_login: 401, sem_acesso: 403, fora_da_janela: 409, mensagem_vazia: 400, mensagem_longa: 400 };
+const ERROS_DO_BANCO = { sem_login: 401, sem_acesso: 403, fora_da_janela: 409, mensagem_vazia: 400, mensagem_longa: 400,
+  modelo_indisponivel: 409, modelo_recente: 409, parametros_invalidos: 400, lead_invalido: 400, telefone_invalido: 422 };
+const NOME_MODELO = /^[a-z0-9_]{1,200}$/;
 
 function json(status, corpo) {
   return new Response(JSON.stringify(corpo), {
@@ -69,6 +75,84 @@ export function createHandler(deps) {
     return r.ok;
   }
 
+  /* chama a Meta e grava o resultado; devolve null se enviou, ou a resposta de erro para o app */
+  async function chamarMeta(mensagem, payload) {
+    let res = null, dados = null;
+    try {
+      res = await doFetch("https://graph.facebook.com/" + apiVersion + "/" + encodeURIComponent(phoneId) + "/messages", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      try { dados = await res.json(); } catch (e) { dados = null; }
+    } catch (e) {
+      await marcar(mensagem, "failed", null, "rede");
+      return json(502, { ok: false, code: "rede" });
+    }
+    const waId = dados && Array.isArray(dados.messages) && dados.messages[0] ? dados.messages[0].id : null;
+    if (res.ok && waId) {
+      await marcar(mensagem, "sent", String(waId), null);
+      return null;
+    }
+    const erro = dados && dados.error ? String(dados.error.code || dados.error.error_subcode || res.status) : "HTTP " + res.status;
+    await marcar(mensagem, "failed", null, erro);
+    return json(502, { ok: false, code: "envio_recusado" });
+  }
+
+  /* modelo aprovado pela Meta: primeiro contato com um lead, ou volta depois das 24 h */
+  async function enviarModelo(req, pedido) {
+    const convId = typeof pedido.conversation_id === "string" ? pedido.conversation_id : "";
+    const leadId = typeof pedido.lead_id === "string" ? pedido.lead_id : "";
+    const nome = typeof pedido.template === "string" ? pedido.template : "";
+    const telefone = typeof pedido.phone === "string" ? pedido.phone : "";
+    const params = pedido.params;
+    if (!NOME_MODELO.test(nome) || !Array.isArray(params) || params.length < 1 || params.length > 10
+        || params.some(function (p) { return typeof p !== "string"; })) return json(400, { ok: false, code: "pedido_invalido" });
+    if ((convId ? 1 : 0) + (leadId ? 1 : 0) !== 1) return json(400, { ok: false, code: "pedido_invalido" });
+    if ((convId && !UUID.test(convId)) || (leadId && !UUID.test(leadId))) return json(400, { ok: false, code: "pedido_invalido" });
+    if (leadId && !/^[0-9]{6,15}$/.test(telefone)) return json(400, { ok: false, code: "telefone_invalido" });
+
+    /* sem os segredos da Meta, só conversa de TESTE passa (nela nada vai à Meta) */
+    if (!configurado) {
+      if (!convId) return json(503, { ok: false, code: "nao_configurado" });
+      const teste = await doFetch(supaUrl + "/rest/v1/wa_conversations?select=is_test&id=eq." + convId, { method: "GET", headers: comLogin(req) })
+        .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+      if (!Array.isArray(teste) || !teste[0] || teste[0].is_test !== true) return json(503, { ok: false, code: "nao_configurado" });
+    }
+
+    const enf = await rpc("wa_enqueue_template", { p_conv: convId || null, p_lead: leadId || null, p_phone: leadId ? telefone : null, p_template: nome, p_params: params }, comLogin(req));
+    if (!enf.ok) {
+      if (enf.status === 401) return json(401, { ok: false, code: "sem_login" });
+      const msg = enf.dados && typeof enf.dados.message === "string" ? enf.dados.message.trim() : "";
+      if (Object.prototype.hasOwnProperty.call(ERROS_DO_BANCO, msg)) return json(ERROS_DO_BANCO[msg], { ok: false, code: msg });
+      console.error("wa-send: o banco recusou o modelo (HTTP " + enf.status + ")");
+      return json(500, { ok: false, code: "erro_interno" });
+    }
+    const linha = Array.isArray(enf.dados) ? enf.dados[0] : enf.dados;
+    if (!linha || !linha.msg_id || !linha.conv_id) return json(500, { ok: false, code: "erro_interno" });
+    const mensagem = linha.msg_id;
+
+    if (linha.conv_is_test) {
+      await marcar(mensagem, "sent", null, null);
+      return json(200, { ok: true, message_id: mensagem, conversation_id: linha.conv_id, status: "sent", simulado: true });
+    }
+    const para = String(linha.to_phone || "");
+    if (!TELEFONE.test(para)) {
+      await marcar(mensagem, "failed", null, "telefone_invalido");
+      return json(422, { ok: false, code: "telefone_invalido" });
+    }
+    const textos = Array.isArray(linha.tpl_params) ? linha.tpl_params : [];
+    const falha = await chamarMeta(mensagem, {
+      messaging_product: "whatsapp", recipient_type: "individual", to: para, type: "template",
+      template: {
+        name: String(linha.tpl_name), language: { code: String(linha.tpl_language || "pt_BR") },
+        components: [{ type: "body", parameters: textos.map(function (t) { return { type: "text", text: String(t) }; }) }]
+      }
+    });
+    if (falha) return falha;
+    return json(200, { ok: true, message_id: mensagem, conversation_id: linha.conv_id, status: "sent" });
+  }
+
   return async function atender(req) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method !== "POST") return json(405, { ok: false, code: "metodo" });
@@ -79,6 +163,7 @@ export function createHandler(deps) {
     if (!pedido || typeof pedido !== "object") return json(400, { ok: false, code: "pedido_invalido" });
 
     if (pedido.action === "status") return json(200, { ok: true, configured: configurado });
+    if (pedido.action === "template") return await enviarModelo(req, pedido);
     const convId = typeof pedido.conversation_id === "string" ? pedido.conversation_id : "";
     const texto = typeof pedido.body === "string" ? pedido.body.trim() : "";
     if (!UUID.test(convId)) return json(400, { ok: false, code: "pedido_invalido" });
@@ -118,27 +203,9 @@ export function createHandler(deps) {
     }
 
     /* 3) Meta */
-    let res = null, dados = null;
-    try {
-      res = await doFetch("https://graph.facebook.com/" + apiVersion + "/" + encodeURIComponent(phoneId) + "/messages", {
-        method: "POST",
-        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: para, type: "text", text: { preview_url: false, body: texto } })
-      });
-      try { dados = await res.json(); } catch (e) { dados = null; }
-    } catch (e) {
-      await marcar(mensagem, "failed", null, "rede");
-      return json(502, { ok: false, code: "rede" });
-    }
-
-    const waId = dados && Array.isArray(dados.messages) && dados.messages[0] ? dados.messages[0].id : null;
-    if (res.ok && waId) {
-      await marcar(mensagem, "sent", String(waId), null);
-      return json(200, { ok: true, message_id: mensagem, status: "sent" });
-    }
-    const erro = dados && dados.error ? String(dados.error.code || dados.error.error_subcode || res.status) : "HTTP " + res.status;
-    await marcar(mensagem, "failed", null, erro);
-    return json(502, { ok: false, code: "envio_recusado" });
+    const falha = await chamarMeta(mensagem, { messaging_product: "whatsapp", recipient_type: "individual", to: para, type: "text", text: { preview_url: false, body: texto } });
+    if (falha) return falha;
+    return json(200, { ok: true, message_id: mensagem, status: "sent" });
   };
 }
 
