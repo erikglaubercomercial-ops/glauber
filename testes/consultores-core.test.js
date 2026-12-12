@@ -359,4 +359,14 @@ t("anexos: textos de erro novos existem", () => {
   assert.match(C.erroEnvio("arquivo_grande"), /5 MB/);
 });
 
+t("gravação de áudio: escolhe só formato que a Meta aceita (WebM nunca)", () => {
+  assert.deepStrictEqual(C.pickRecorderType(m => m === "audio/mp4"), { mime: "audio/mp4", ext: "m4a" });
+  assert.strictEqual(C.pickRecorderType(m => m === "audio/webm;codecs=opus"), null, "só WebM: não grava");
+  assert.strictEqual(C.pickRecorderType(() => true).ext, "ogg", "se aceita OGG/Opus, esse vem primeiro (vira nota de voz)");
+  assert.strictEqual(C.pickRecorderType(() => { throw new Error("x"); }), null);
+  assert.strictEqual(C.fmtTimer(0), "0:00"); assert.strictEqual(C.fmtTimer(65000), "1:05"); assert.strictEqual(C.fmtTimer(600000), "10:00");
+  assert.strictEqual(C.audioName("m4a", new Date(2026, 11, 12, 9, 5, 7)), "audio-2026-12-12-090507.m4a");
+  for (const c of ["microfone_negado", "sem_microfone", "gravacao_nao_suportada", "audio_vazio"]) assert.ok(!/Não consegui enviar agora/.test(C.erroEnvio(c)), c);
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));

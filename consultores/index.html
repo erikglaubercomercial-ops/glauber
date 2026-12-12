@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap">
-<link rel="stylesheet" href="/consultores/app.css?v=5">
+<link rel="stylesheet" href="/consultores/app.css?v=6">
 </head>
 <body class="booting">
 
@@ -33,6 +33,7 @@
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="2.1" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -189,6 +190,8 @@
           <button class="attach-btn" id="attachBtn" type="button" aria-label="Anexar arquivo, imagem ou foto" title="Anexar arquivo ou imagem (você também pode colar com Ctrl/Cmd+V ou arrastar para cá)"><svg class="ic"><use href="#i-clip"/></svg></button>
           <input type="file" id="fileInput" multiple hidden tabindex="-1" aria-hidden="true">
           <textarea id="composerInput" rows="1" placeholder="Escreva como Peregrinos…" aria-label="Mensagem para o cliente" maxlength="4000" enterkeyhint="send"></textarea>
+          <button class="mic-btn" id="micBtn" type="button" aria-label="Gravar mensagem de voz" title="Gravar mensagem de voz"><svg class="ic"><use href="#i-mic"/></svg></button>
+          <div class="rec-bar" id="recBar" hidden role="status" aria-live="polite"><button class="rec-cancel" id="recCancel" type="button" aria-label="Cancelar gravação" title="Cancelar gravação"><svg class="ic"><use href="#i-close"/></svg></button><span class="rec-dot" aria-hidden="true"></span><b id="recTime">0:00</b><span class="rec-hint">Gravando… toque em enviar</span></div>
           <button class="send-btn" id="sendBtn" type="submit" aria-label="Enviar"><svg class="ic"><use href="#i-send"/></svg></button>
         </form>
       </div>
@@ -219,7 +222,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="/config.js?v=1794442137"></script>
 <script src="/auth.js?v=1794653347"></script>
-<script src="/consultores/core.js?v=7"></script>
-<script src="/consultores/app.js?v=7"></script>
+<script src="/consultores/core.js?v=8"></script>
+<script src="/consultores/app.js?v=8"></script>
 </body>
 </html>

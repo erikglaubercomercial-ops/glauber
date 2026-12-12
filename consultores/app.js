@@ -401,7 +401,7 @@
   }
   function openChat(id) {
     var c = findConv(id); if (!c) return Promise.resolve();
-    saveDraft();
+    saveDraft(); cancelRecording();
     var narrow = isNarrow(), wasOpen = !!S.chat.id;
     S.chat = { id: id, token: S.chat.token + 1, msgs: [], sig: "", loaded: false, error: false, mode: "reply", stick: true, newBelow: false };
     $("chat").hidden = false; $("detailEmpty").hidden = true; document.body.classList.add("chat-open");
@@ -420,7 +420,7 @@
     doCloseChat();
   }
   function doCloseChat() {
-    saveDraft(); S.chat.id = null; S.chat.token++;
+    saveDraft(); cancelRecording(); S.chat.id = null; S.chat.token++;
     $("chat").hidden = true; $("detailEmpty").hidden = false; document.body.classList.remove("chat-open");
     renderConvList();
   }
@@ -498,7 +498,7 @@
     var show = items.length > 0 && !note;
     tray.hidden = !show;
     $("attachBtn").setAttribute("aria-disabled", note ? "true" : "false");
-    $("composer").classList.toggle("has-files", show);
+    $("composer").classList.toggle("has-files", show); syncMic();
     if (!note) $("composerInput").placeholder = show ? "Legenda (opcional)…" : "Escreva como Peregrinos…";
     if (!show) return;
     items.forEach(function (it) {
@@ -639,12 +639,72 @@
     /* soltar um arquivo fora da conversa não pode abrir o arquivo no lugar do app */
     document.addEventListener("dragover", function (e) { if (hasFiles(e.dataTransfer)) e.preventDefault(); });
     document.addEventListener("drop", function (e) { if (hasFiles(e.dataTransfer)) e.preventDefault(); });
+    $("micBtn").addEventListener("click", startRecording);
+    $("recCancel").addEventListener("click", cancelRecording);
     $("imgViewerClose").addEventListener("click", closeViewer);
     $("imgViewer").addEventListener("click", function (e) { if (e.target === this) closeViewer(); });
   }
-  function autosize() { var ta = $("composerInput"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 128) + "px"; }
+
+  /* ---------------- gravar mensagem de voz ---------------- */
+  var rec = null, REC_MAX_MS = 5 * 60 * 1000;
+  function recorderSupport() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === "undefined") return null;
+    return C.pickRecorderType(function (m) { return window.MediaRecorder.isTypeSupported(m); });
+  }
+  function syncMic() {
+    var staged = stagedFiles().length > 0, has = !!$("composerInput").value.trim();
+    $("micBtn").hidden = S.chat.mode === "note" || staged || has || !!rec;
+  }
+  function showRecBar(on) { $("composer").classList.toggle("is-recording", on); $("recBar").hidden = !on; if (!on) syncMic(); }
+  function stopStream(r) { try { r.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* já parado */ } }
+  function startRecording() {
+    var c = findConv(S.chat.id); if (!c || rec) return;
+    if (S.chat.mode === "note") { toast("Áudio só vai nas mensagens para o cliente. Volte para a mensagem.", { ms: 4500 }); return; }
+    var bloqueio = replyBlock(c); if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
+    var type = recorderSupport();
+    if (!type) { toast(C.erroEnvio("gravacao_nao_suportada"), { error: true, ms: 8000 }); return; }
+    var convId = c.id;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (rec || S.chat.id !== convId) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var mr, r;
+      try { mr = new window.MediaRecorder(stream, { mimeType: type.mime }); } catch (e) { stream.getTracks().forEach(function (t) { t.stop(); }); toast(C.erroEnvio("gravacao_nao_suportada"), { error: true, ms: 8000 }); return; }
+      r = rec = { mr: mr, stream: stream, chunks: [], t0: Date.now(), type: type, convId: convId, send: false, timer: 0 };
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) r.chunks.push(e.data); };
+      mr.onstop = function () { onRecordingStop(r); };
+      mr.start(500);
+      $("recTime").textContent = "0:00"; showRecBar(true);
+      r.timer = setInterval(function () {
+        var ms = Date.now() - r.t0; $("recTime").textContent = C.fmtTimer(ms);
+        if (ms >= REC_MAX_MS) { toast("Limite de 5 minutos: enviei o que você gravou."); finishRecording(true); }
+      }, 250);
+    }).catch(function (e) {
+      var n = e && e.name;
+      toast(C.erroEnvio(n === "NotAllowedError" || n === "SecurityError" ? "microfone_negado" : n === "NotFoundError" || n === "OverconstrainedError" ? "sem_microfone" : "gravacao_nao_suportada"), { error: true, ms: 8000 });
+    });
+  }
+  function finishRecording(send) {
+    var r = rec; if (!r) return;
+    r.send = !!send;
+    if (!send) stopStream(r); /* cancelar solta o microfone já, sem esperar o gravador fechar */
+    try { if (r.mr.state !== "inactive") r.mr.stop(); else onRecordingStop(r); } catch (e) { onRecordingStop(r); }
+  }
+  function cancelRecording() { if (rec) finishRecording(false); }
+  function onRecordingStop(r) {
+    if (rec !== r) return;
+    rec = null; clearInterval(r.timer); if (r.send) stopStream(r); showRecBar(false);
+    if (!r.send) return;
+    var c = findConv(r.convId), ms = Date.now() - r.t0;
+    if (!c) return;
+    var blob = new Blob(r.chunks, { type: r.type.mime.split(";")[0] });
+    if (blob.size < 800 || ms < 600) { toast(C.erroEnvio("audio_vazio"), { error: true, ms: 6000 }); return; }
+    var name = C.audioName(r.type.ext), file = new File([blob], name, { type: blob.type }), cls = C.classifyFile(name, blob.type, blob.size);
+    if (!cls.ok) { toast(C.erroEnvio(cls.code), { error: true, ms: 6000 }); return; }
+    enviarAnexos(c, "", [{ id: ++stagedSeq, file: file, kind: "audio", mime: cls.mime, name: name, size: blob.size, url: "" }]);
+  }
+  function autosize() { var ta = $("composerInput"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 128) + "px"; syncMic(); }
   function submitComposer(e) {
     e.preventDefault();
+    if (rec) { finishRecording(true); return; }
     var ta = $("composerInput"), text = ta.value.trim(), c = findConv(S.chat.id); if (!c) return;
     if (S.chat.mode === "note") {
       if (isVirtual(c)) { toast("Anote pelos detalhes do lead (botão i, no alto).", { ms: 4500 }); return; }
@@ -1305,7 +1365,7 @@
   function leave() {
     stopPolling(); closeSheetNow(); document.body.classList.remove("chat-open");
     ["convBody", "leadBody", "fuBody", "filaBody", "equipeBody", "messages", "quickBar"].forEach(function (id) { clear($(id)); });
-    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast(); clearAllStaged(); closeViewer();
+    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast(); clearAllStaged(); closeViewer(); cancelRecording();
     try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) { /* sem suporte */ }
     document.title = "Peregrinos · Consultores"; S = freshState();
   }
@@ -1391,7 +1451,7 @@
     $("sheetClose").addEventListener("click", function () { closeSheet(); });
     $("sheetBackdrop").addEventListener("click", function () { closeSheet(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { if (!$("imgViewer").hidden) closeViewer(); else if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
+      if (e.key === "Escape") { if (rec) cancelRecording(); else if (!$("imgViewer").hidden) closeViewer(); else if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
       trapTab(e);
     });
     window.addEventListener("popstate", function (e) {

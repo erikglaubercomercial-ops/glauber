@@ -140,6 +140,10 @@
     arquivo_grande: "O arquivo é grande demais. Limites: imagem 5 MB, vídeo e áudio 16 MB, documento 20 MB.",
     arquivo_inexistente: "Não consegui enviar o arquivo. Tente anexar de novo.",
     legenda_longa: "A legenda passou de 1.000 caracteres. Encurte o texto.",
+    microfone_negado: "O navegador não deixou usar o microfone. Libere o microfone para este site (cadeado ao lado do endereço) e tente de novo.",
+    sem_microfone: "Não achei um microfone neste aparelho.",
+    gravacao_nao_suportada: "Este navegador não grava áudio em formato que o WhatsApp aceita. Use o Chrome ou o Safari atualizados, ou anexe um arquivo de áudio pelo clipe.",
+    audio_vazio: "A gravação ficou vazia. Fale mais perto do microfone e tente de novo.",
     upload_falhou: "Não consegui subir o arquivo. Confira a conexão e tente de novo.",
     rede: "Sem conexão agora. Sua mensagem continua escrita aqui; tente de novo.",
     envio_recusado: "A Meta não aceitou o envio. Tente de novo; se continuar, avise a gestão.",
@@ -451,6 +455,31 @@
     return (kind || "imagem") + "-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "." + ext;
   }
 
+
+  /* ---------------- gravação de áudio: só formatos que a Meta aceita (OGG/Opus, MP4/AAC); WebM não serve ---------------- */
+  var RECORD_TYPES = [
+    { mime: "audio/ogg;codecs=opus", ext: "ogg" },
+    { mime: "audio/mp4;codecs=mp4a.40.2", ext: "m4a" },
+    { mime: "audio/mp4", ext: "m4a" },
+    { mime: "audio/aac", ext: "aac" }
+  ];
+  function pickRecorderType(isSupported) {
+    for (var i = 0; i < RECORD_TYPES.length; i++) {
+      var ok = false; try { ok = !!isSupported(RECORD_TYPES[i].mime); } catch (e) { ok = false; }
+      if (ok) return RECORD_TYPES[i];
+    }
+    return null;
+  }
+  function fmtTimer(ms) {
+    var t = Math.max(0, Math.floor((Number(ms) || 0) / 1000)), m = Math.floor(t / 60), sec = t % 60;
+    return m + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+  function audioName(ext, when) { return C_pastedName("audio", ext, when); }
+  function C_pastedName(prefix, ext, when) {
+    var d = when instanceof Date ? when : new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return prefix + "-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "." + ext;
+  }
+
   /* ---------------- busca de leads (valor seguro para o filtro .or do PostgREST) ---------------- */
   function leadSearchFilter(q) {
     var t = str(q).normalize("NFC").replace(/[^\p{L}\p{N}\s@+_.-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -474,6 +503,7 @@
     followupBucket: followupBucket, groupFollowups: groupFollowups, combineDateTime: combineDateTime, followupPresets: followupPresets,
     toLocalInputs: toLocalInputs, leadSearchFilter: leadSearchFilter,
     MEDIA_MAX: MEDIA_MAX, ACCEPT_ATTR: ACCEPT_ATTR, classifyFile: classifyFile, fmtSize: fmtSize, safeFileName: safeFileName, mediaKindOf: mediaKindOf,
-    mediaCaption: mediaCaption, isSendKey: isSendKey, pastedName: pastedName
+    mediaCaption: mediaCaption, isSendKey: isSendKey, pastedName: pastedName,
+    pickRecorderType: pickRecorderType, fmtTimer: fmtTimer, audioName: audioName
   };
 });
