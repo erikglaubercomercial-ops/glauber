@@ -4,9 +4,32 @@
    Segredos (Supabase › Edge Functions › Secrets): WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_PHONE_NUMBER_ID (opcional).
    Sem eles a função responde 503 e não grava nada. Nunca devolve dados do CRM. */
 import { createClient } from "@supabase/supabase-js";
-import { parseWebhook, validSignature } from "./parse.js";
+import { parseWebhook, validSignature, mediaPath, MAX_MIDIA_BYTES } from "./parse.js";
 
 const text = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
+
+/* baixa o arquivo recebido da Meta (token do usuário do sistema) e guarda no Storage privado; falhar aqui NÃO derruba o webhook */
+async function baixarMidia(admin: any, m: any, conversationId: string) {
+  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN") || "";
+  if (!token || !m.media) return;
+  const versao = Deno.env.get("WHATSAPP_API_VERSION") || "v23.0";
+  const cab = { Authorization: "Bearer " + token };
+  const meta = await fetch(`https://graph.facebook.com/${versao}/${encodeURIComponent(m.media.id)}`, { headers: cab });
+  if (!meta.ok) throw new Error("meta_midia_" + meta.status);
+  const info = await meta.json();
+  if (!info || typeof info.url !== "string" || !info.url.startsWith("https://")) throw new Error("meta_midia_sem_url");
+  if (Number(info.file_size) > MAX_MIDIA_BYTES) return;
+  const arq = await fetch(info.url, { headers: cab });
+  if (!arq.ok) throw new Error("meta_arquivo_" + arq.status);
+  const bytes = new Uint8Array(await arq.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_MIDIA_BYTES) return;
+  const mime = String(info.mime_type || m.media.mime || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  const caminho = mediaPath(conversationId, m.wa_message_id, m.media.filename, mime, m.type);
+  const up = await admin.storage.from("wa-media").upload(caminho, bytes, { contentType: mime, upsert: false });
+  if (up.error) throw new Error("storage_" + up.error.message);
+  const nome = caminho.split("/").pop()!.replace(/^[^-]*-/, "");
+  await admin.rpc("wa_attach_media", { p_wa_message_id: m.wa_message_id, p_path: caminho, p_mime: mime, p_name: m.media.filename || nome, p_size: bytes.byteLength });
+}
 
 Deno.serve(async (req) => {
   const verifyToken = Deno.env.get("WHATSAPP_VERIFY_TOKEN") || "";
@@ -29,8 +52,11 @@ Deno.serve(async (req) => {
 
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   for (const m of messages) {
-    const { error } = await admin.rpc("wa_ingest_message", { p: m });
+    const { data, error } = await admin.rpc("wa_ingest_message", { p: m });
     if (error) { console.error("wa_ingest_message", error.message); return text("erro", 500); } /* 500 = a Meta tenta de novo; a gravação é idempotente */
+    if (m.media && data && data.conversation_id && !data.duplicate) {
+      try { await baixarMidia(admin, m, data.conversation_id); } catch (e) { console.error("baixarMidia", (e as Error).message); }
+    }
   }
   for (const s of statuses) await admin.rpc("wa_ingest_status", { p_wa_message_id: s.id, p_status: s.status });
   return text("ok");

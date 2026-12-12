@@ -18,6 +18,18 @@ export function messageBody(m) {
   return `${LABEL[t] || "[mensagem]"}${fname}${cap}`;
 }
 
+/* mídia recebida: a Meta manda só o id; o arquivo é baixado depois (webhook) e guardado no Storage */
+const MIDIA = ["image", "audio", "voice", "video", "document", "sticker"];
+const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "video/mp4": "mp4", "video/3gpp": "3gp", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/amr": "amr", "application/pdf": "pdf", "text/plain": "txt" };
+export const MAX_MIDIA_BYTES = 20 * 1024 * 1024;
+export function mediaPath(conversationId, waMessageId, filename, mime, type) {
+  const m = String(mime || "").split(";")[0].trim().toLowerCase();
+  let nome = String(filename || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/\.{2,}/g, ".").replace(/^[-.]+|-+$/g, "").slice(0, 80);
+  if (!nome) nome = String(type || "arquivo") + "." + (EXT[m] || "bin");
+  const id = String(waMessageId || "").replace(/[^A-Za-z0-9_-]+/g, "").slice(0, 80) || String(Date.now());
+  return `${conversationId}/in/${id}-${nome}`;
+}
+
 /* → { messages: [{phone,name,wa_message_id,type,body,ts}], statuses: [{id,status}] } */
 export function parseWebhook(payload, expectedPhoneNumberId = "") {
   const messages = [], statuses = [];
@@ -33,6 +45,10 @@ export function parseWebhook(payload, expectedPhoneNumberId = "") {
           phone: String(m.from), name: names[m.from] || "", wa_message_id: String(m.id), type: String(m.type || "text"),
           body: messageBody(m), ts: m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : new Date().toISOString(),
         };
+        const mo = m[msg.type];
+        if (MIDIA.includes(msg.type) && mo && mo.id) {
+          msg.media = { id: String(mo.id), mime: String(mo.mime_type || ""), filename: msg.type === "document" ? String(mo.filename || "") : "" };
+        }
         /* chegou por anúncio (Click-to-WhatsApp): a Meta manda o id do anúncio e o código do clique (ctwa_clid) */
         const r = m.referral;
         if (r && (r.ctwa_clid || r.source_id)) {

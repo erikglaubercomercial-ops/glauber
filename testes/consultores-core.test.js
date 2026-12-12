@@ -310,4 +310,53 @@ t("modelos da Meta: preenche {{1}} e {{2}}, junta espaços e valida os dados", (
   assert.match(C.erroEnvio("sem_conversa"), /modelo/);
 });
 
+t("anexos: tipo e tamanho seguem as regras da Meta (e do banco)", () => {
+  const MB = 1024 * 1024;
+  assert.deepStrictEqual(C.classifyFile("a.png", "image/png", MB), { ok: true, kind: "image", mime: "image/png", convert: false });
+  assert.deepStrictEqual(C.classifyFile("Foto.JPG", "", 1000), { ok: true, kind: "image", mime: "image/jpeg", convert: false }, "sem tipo: vale a extensão");
+  assert.strictEqual(C.classifyFile("grande.png", "image/png", 6 * MB).convert, true, "imagem acima de 5 MB é reduzida");
+  assert.deepStrictEqual(C.classifyFile("a.webp", "image/webp", 1000), { ok: true, kind: "image", mime: "image/jpeg", convert: true });
+  assert.strictEqual(C.classifyFile("v.mp4", "video/mp4", 17 * MB).code, "arquivo_grande");
+  assert.strictEqual(C.classifyFile("v.mp4", "video/mp4", 16 * MB).ok, true);
+  assert.strictEqual(C.classifyFile("p.pdf", "application/pdf", 21 * MB).code, "arquivo_grande");
+  assert.strictEqual(C.classifyFile("a.zip", "application/zip", 10).code, "tipo_nao_aceito");
+  assert.strictEqual(C.classifyFile("a.heic", "image/heic", 10).code, "tipo_nao_aceito");
+  assert.strictEqual(C.classifyFile("sem-tipo", "", 10).code, "tipo_nao_aceito");
+  assert.strictEqual(C.classifyFile("n.docx", "", 10).kind, "document");
+  assert.strictEqual(C.classifyFile("z.exe", "application/x-msdownload", 10).ok, false);
+});
+t("anexos: nome seguro, tamanho legível e nome de imagem colada", () => {
+  assert.strictEqual(C.safeFileName("Passaporte João ../x.pdf"), "Passaporte-Joao-.-x.pdf");
+  assert.strictEqual(C.safeFileName("???"), "arquivo");
+  assert.ok(C.safeFileName("a".repeat(200) + ".pdf").length <= 80);
+  assert.strictEqual(C.fmtSize(512), "512 B");
+  assert.strictEqual(C.fmtSize(2048), "2 KB");
+  assert.strictEqual(C.fmtSize(1.5 * 1024 * 1024), "1,5 MB");
+  assert.strictEqual(C.pastedName("imagem", "image/png", new Date(2026, 11, 12, 9, 5, 7)), "imagem-2026-12-12-090507.png");
+});
+t("anexos: legenda e tipo de exibição da mensagem", () => {
+  assert.strictEqual(C.mediaCaption({ direction: "in", media_path: "x", media_name: "p.pdf", body: "[documento] p.pdf segue o passaporte" }), "segue o passaporte");
+  assert.strictEqual(C.mediaCaption({ direction: "in", media_path: "x", body: "[imagem] minha foto" }), "minha foto");
+  assert.strictEqual(C.mediaCaption({ direction: "in", media_path: "x", body: "[imagem]" }), "");
+  assert.strictEqual(C.mediaCaption({ direction: "out", media_path: "x", body: "olha só" }), "olha só");
+  assert.strictEqual(C.mediaCaption({ direction: "in", body: "[imagem] sem arquivo baixado" }), "[imagem] sem arquivo baixado", "sem arquivo, mostra o texto como veio");
+  assert.strictEqual(C.mediaKindOf({ msg_type: "sticker" }), "image");
+  assert.strictEqual(C.mediaKindOf({ msg_type: "audio" }), "audio");
+  assert.strictEqual(C.mediaKindOf({ msg_type: "weird", media_mime: "video/mp4" }), "video");
+});
+t("Enter envia; Shift+Enter, Alt+Enter e composição de acento não", () => {
+  assert.strictEqual(C.isSendKey({ key: "Enter" }), true);
+  assert.strictEqual(C.isSendKey({ key: "Enter", ctrlKey: true }), true);
+  assert.strictEqual(C.isSendKey({ key: "Enter", metaKey: true }), true);
+  assert.strictEqual(C.isSendKey({ key: "Enter", shiftKey: true }), false);
+  assert.strictEqual(C.isSendKey({ key: "Enter", altKey: true }), false);
+  assert.strictEqual(C.isSendKey({ key: "Enter", isComposing: true }), false);
+  assert.strictEqual(C.isSendKey({ key: "Enter", keyCode: 229 }), false);
+  assert.strictEqual(C.isSendKey({ key: "a" }), false);
+});
+t("anexos: textos de erro novos existem", () => {
+  for (const c of ["tipo_nao_aceito", "arquivo_grande", "arquivo_inexistente", "legenda_longa", "upload_falhou"]) assert.ok(!/Não consegui enviar agora/.test(C.erroEnvio(c)), c);
+  assert.match(C.erroEnvio("arquivo_grande"), /5 MB/);
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));

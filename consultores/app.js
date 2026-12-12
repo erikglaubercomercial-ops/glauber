@@ -25,7 +25,7 @@
   var S = freshState();
   function freshState() {
     return {
-      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {}, virt: {}, templates: [],
+      me: null, caps: null, tab: "conversas", waConfigured: null, sending: {}, virt: {}, templates: [], files: {}, mediaUrls: {},
       stages: {}, stageList: [],
       convs: [], convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
@@ -254,7 +254,7 @@
     var out = m.direction === "out", tk = C.tickFor(m);
     return h("div", { class: "bubble " + (out ? "out" : "in") },
       out ? h("span", { class: "sender" }, msgSender(m) + " · Peregrinos") : null,
-      m.body || "[" + (m.msg_type || "mensagem") + "]",
+      m.media_path ? mediaBlock(m) : (m.body || "[" + (m.msg_type || "mensagem") + "]"),
       h("span", { class: "meta" }, when, tk.mark ? h("span", { class: tk.read ? "read" : tk.failed ? "failed" : "", title: tk.label, "aria-label": tk.label }, tk.mark) : null));
   }
   function renderMessages(initial, grew) {
@@ -270,15 +270,16 @@
     if (initial || ch.stick || nearBottom) { box.scrollTop = box.scrollHeight; ch.newBelow = false; }
     else { box.scrollTop = prevTop; if (grew) ch.newBelow = true; }
     $("jumpBottom").hidden = !ch.newBelow;
+    hydrateMedia();
   }
   function refreshMessages(initial) {
     var id = S.chat.id, tok = S.chat.token; if (!id) return Promise.resolve();
     if (String(id).indexOf("lead:") === 0) { S.chat.msgs = []; S.chat.loaded = true; S.chat.error = false; if (initial) renderMessages(true); return Promise.resolve(); }
-    return must(supabase.from("wa_messages").select("id,direction,body,msg_type,status,sent_by,created_at").eq("conversation_id", id)
+    return must(supabase.from("wa_messages").select("id,direction,body,msg_type,status,sent_by,created_at,media_path,media_mime,media_name,media_size").eq("conversation_id", id)
       .order("created_at", { ascending: false }).limit(MSG_LIMIT), "mensagens").then(function (rows) {
       if (S.chat.token !== tok) return;
       rows = (rows || []).slice().reverse();
-      var sig = rows.map(function (m) { return m.id + m.status; }).join("|"), grew = rows.length > S.chat.msgs.length;
+      var sig = rows.map(function (m) { return m.id + m.status + (m.media_path ? "m" : ""); }).join("|"), grew = rows.length > S.chat.msgs.length;
       S.chat.loaded = true; S.chat.error = false;
       if (initial || sig !== S.chat.sig) {
         S.chat.msgs = rows; S.chat.sig = sig; renderMessages(initial, grew);
@@ -431,6 +432,215 @@
     send.setAttribute("aria-label", note ? "Salvar nota interna" : "Enviar mensagem");
     send.setAttribute("aria-disabled", !note && replyBlock(findConv(S.chat.id)) ? "true" : "false");
     send.replaceChild(ic(note ? "check" : "send"), send.firstChild);
+    renderTray();
+  }
+
+  /* ---------------- anexos: ver o que chegou/foi enviado ---------------- */
+  var MEDIA_BUCKET = "wa-media", URL_TTL_MS = 3300 * 1000;
+  function mediaBlock(m) {
+    var kind = C.mediaKindOf(m), cap = C.mediaCaption(m), mp = m.media_path, box;
+    if (kind === "image") {
+      box = h("button", { type: "button", class: "media-img", "aria-label": "Abrir imagem", onclick: function () { openViewer(mp, cap); } },
+        h("img", { alt: cap || "Imagem", "data-mp": mp, decoding: "async" }));
+    } else if (kind === "video") box = h("video", { controls: true, preload: "metadata", playsinline: true, "data-mp": mp });
+    else if (kind === "audio") box = h("audio", { controls: true, preload: "none", "data-mp": mp });
+    else box = h("a", { class: "media-doc", target: "_blank", rel: "noopener", "data-mp": mp, "data-href": "1", download: m.media_name || "arquivo" },
+      ic("file"), h("span", null, h("span", { class: "md-name" }, m.media_name || "Documento"), h("small", null, C.fmtSize(m.media_size))));
+    return h("div", { class: "media media-" + kind }, box, cap ? h("div", { class: "media-cap" }, cap) : null);
+  }
+  function signedUrls(paths) {
+    var now = Date.now(), need = paths.filter(function (p, i) { var c = S.mediaUrls[p]; return paths.indexOf(p) === i && !(c && c.exp > now); });
+    if (!need.length) return Promise.resolve();
+    return supabase.storage.from(MEDIA_BUCKET).createSignedUrls(need, 3600).then(function (r) {
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function (d) { if (d && d.signedUrl && d.path) S.mediaUrls[d.path] = { url: d.signedUrl, exp: Date.now() + URL_TTL_MS }; });
+    });
+  }
+  function applyMediaUrl(el) {
+    var c = S.mediaUrls[el.getAttribute("data-mp")]; if (!c) return false;
+    if (el.getAttribute("data-href")) el.setAttribute("href", c.url);
+    else if (el.getAttribute("src") !== c.url) el.setAttribute("src", c.url);
+    if (el.tagName === "IMG" && !el._hooked) {
+      el._hooked = true;
+      el.addEventListener("load", function () { if (S.chat.stick) { var b = $("messages"); b.scrollTop = b.scrollHeight; } });
+    }
+    return true;
+  }
+  /* depois de desenhar as mensagens: preenche src/href com links temporários (privados) do Storage */
+  function hydrateMedia() {
+    var els = Array.prototype.slice.call($("messages").querySelectorAll("[data-mp]"));
+    if (!els.length) return;
+    var missing = els.filter(function (el) { return !applyMediaUrl(el); });
+    if (!missing.length) return;
+    var tok = S.chat.token;
+    signedUrls(missing.map(function (el) { return el.getAttribute("data-mp"); })).then(function () {
+      if (S.chat.token !== tok) return;
+      missing.forEach(function (el) {
+        if (!applyMediaUrl(el) && el.parentNode && !el.parentNode.querySelector(".media-off")) el.parentNode.appendChild(h("div", { class: "media-off" }, "Arquivo indisponível no momento."));
+      });
+    }).catch(function (e) { logErr("links dos anexos", e); });
+  }
+  function openViewer(path, cap) {
+    signedUrls([path]).then(function () {
+      var c = S.mediaUrls[path]; if (!c) { toast("Não consegui abrir a imagem.", { error: true }); return; }
+      $("imgViewerImg").src = c.url; $("imgViewerImg").alt = cap || "Imagem";
+      $("imgViewerOpen").href = c.url; $("imgViewer").hidden = false; $("imgViewerClose").focus();
+    }).catch(function (e) { logErr("abrir imagem", e); toast("Não consegui abrir a imagem.", { error: true }); });
+  }
+  function closeViewer() { $("imgViewer").hidden = true; $("imgViewerImg").removeAttribute("src"); }
+
+  /* ---------------- anexos: escolher, colar, arrastar e enviar ---------------- */
+  var MAX_STAGED = 10, stagedSeq = 0;
+  function stagedFiles() { return S.files[S.chat.id] || []; }
+  function renderTray() {
+    var tray = $("attachTray"), items = stagedFiles(), note = S.chat.mode === "note";
+    clear(tray);
+    var show = items.length > 0 && !note;
+    tray.hidden = !show;
+    $("attachBtn").setAttribute("aria-disabled", note ? "true" : "false");
+    $("composer").classList.toggle("has-files", show);
+    if (!note) $("composerInput").placeholder = show ? "Legenda (opcional)…" : "Escreva como Peregrinos…";
+    if (!show) return;
+    items.forEach(function (it) {
+      tray.appendChild(h("div", { class: "attach-item" },
+        it.url ? h("img", { class: "thumb", src: it.url, alt: "" }) : h("span", { class: "thumb" }, ic(it.kind === "document" ? "file" : "clip")),
+        h("span", { class: "ai-txt" }, h("b", null, it.name), h("small", null, C.fmtSize(it.size))),
+        h("button", { type: "button", class: "ai-x", "aria-label": "Tirar " + it.name, onclick: function () { unstage(S.chat.id, it.id); } }, ic("close"))));
+    });
+  }
+  function unstage(convId, id) {
+    var list = S.files[convId] || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) { if (list[i].url) URL.revokeObjectURL(list[i].url); list.splice(i, 1); break; }
+    if (!list.length) delete S.files[convId];
+    if (S.chat.id === convId) renderTray();
+  }
+  function clearAllStaged() {
+    Object.keys(S.files).forEach(function (k) { S.files[k].forEach(function (it) { if (it.url) URL.revokeObjectURL(it.url); }); });
+    S.files = {};
+  }
+  /* imagem que a Meta não aceita (WebP, GIF…) ou acima de 5 MB: redesenha como JPEG, menor se preciso */
+  function toJpeg(file, name) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file), img = new Image();
+      function done(f) { URL.revokeObjectURL(url); resolve(f); }
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth, h0 = img.naturalHeight, scale = Math.min(1, 2560 / Math.max(w, h0)), tries = 0;
+          (function attempt() {
+            var cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(w * scale)); cv.height = Math.max(1, Math.round(h0 * scale));
+            var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+            cv.toBlob(function (b) {
+              if (!b) return done(null);
+              if (b.size > C.MEDIA_MAX.image) { if (tries++ < 4) { scale *= 0.75; return attempt(); } return done(null); }
+              done(new File([b], name, { type: "image/jpeg" }));
+            }, "image/jpeg", 0.88);
+          })();
+        } catch (e) { done(null); }
+      };
+      img.onerror = function () { done(null); };
+      img.src = url;
+    });
+  }
+  function addFiles(fileList) {
+    var c = findConv(S.chat.id), arr = Array.prototype.slice.call(fileList || []);
+    if (!c || !arr.length) return;
+    if (S.chat.mode === "note") { toast("Anexos só vão nas mensagens para o cliente. Volte para a mensagem.", { ms: 4500 }); return; }
+    var bloqueio = replyBlock(c);
+    if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
+    var convId = c.id, chain = Promise.resolve(), rejected = 0, lastCode = "";
+    arr.forEach(function (f) {
+      chain = chain.then(function () {
+        var list = S.files[convId] = S.files[convId] || [];
+        if (list.length >= MAX_STAGED) { rejected++; lastCode = "muitos"; return; }
+        var name = f.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(f.name) ? f.name : C.pastedName("imagem", f.type);
+        var cls = C.classifyFile(name, f.type, f.size);
+        if (!cls.ok) { rejected++; lastCode = cls.code; return; }
+        var ready = f;
+        if (cls.convert) {
+          ready = toJpeg(f, name.replace(/\.[A-Za-z0-9]{1,5}$/, "") + ".jpg");
+        }
+        return Promise.resolve(ready).then(function (file) {
+          if (!file) { rejected++; lastCode = "arquivo_grande"; return; }
+          var kind = cls.kind, mime = cls.mime;
+          if (file !== f) { mime = "image/jpeg"; name = file.name; }
+          (S.files[convId] = S.files[convId] || []).push({ id: ++stagedSeq, file: file, kind: kind, mime: mime, name: name, size: file.size, url: kind === "image" ? URL.createObjectURL(file) : "" });
+        });
+      });
+    });
+    chain.then(function () {
+      if (S.chat.id === convId) { renderTray(); $("composerInput").focus(); }
+      if (rejected) toast(lastCode === "muitos" ? "Dá para enviar até " + MAX_STAGED + " arquivos por vez." : C.erroEnvio(lastCode), { error: true, ms: 6000 });
+    });
+  }
+  function enviarAnexos(c, caption, items) {
+    if (S.sending[c.id]) return;
+    if (caption.length > 1000) { toast(C.erroEnvio("legenda_longa"), { error: true, ms: 6000 }); return; }
+    S.sending[c.id] = true;
+    var btn = $("sendBtn"), clip = $("attachBtn"), total = items.length, i = 0, leadId = c.lead_id, ta = $("composerInput");
+    btn.disabled = true; clip.disabled = true;
+    function falhou(code) { toast(C.erroEnvio(code), { error: true, ms: 6500 }); return false; }
+    function next() {
+      if (i >= total) return Promise.resolve(true);
+      var it = items[i], legenda = i === 0 && it.kind !== "audio" ? caption : "";
+      toast(total > 1 ? "Enviando " + (i + 1) + " de " + total + "…" : "Enviando…", { ms: 90000 });
+      var path = c.id + "/out/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "-" + C.safeFileName(it.name);
+      return supabase.storage.from(MEDIA_BUCKET).upload(path, it.file, { contentType: it.mime, upsert: false }).then(function (r) {
+        if (r.error) { logErr("subir anexo", r.error); return falhou("upload_falhou"); }
+        return supabase.functions.invoke("wa-send", { body: { action: "media", conversation_id: c.id, media_path: path, name: it.name, caption: legenda } }).then(function (r2) {
+          if (r2.error) return codigoDoErro(r2.error).then(falhou);
+          unstage(c.id, it.id); i++;
+          if (legenda && S.chat.id === c.id && ta.value.trim() === caption) { ta.value = ""; autosize(); }
+          if (legenda && S.drafts[c.id] === caption) delete S.drafts[c.id];
+          return next();
+        });
+      });
+    }
+    next().then(function (ok) {
+      if (!ok) return;
+      hideToast(); toast(total > 1 ? total + " arquivos enviados." : "Arquivo enviado.");
+      S.chat.stick = true; if (leadId) markContacted(leadId);
+      refreshMessages(false).catch(function () {}); refreshConvs({ silent: true }).catch(function () {});
+    }).catch(function (err) { logErr("anexo", err); falhou("rede"); })
+      .then(function () { S.sending[c.id] = false; btn.disabled = false; clip.disabled = false; });
+  }
+  function hasFiles(dt) { return !!dt && Array.prototype.indexOf.call(dt.types || [], "Files") >= 0; }
+  function wireAttachments() {
+    var ta = $("composerInput");
+    /* Enter envia (Shift+Enter quebra a linha) */
+    ta.addEventListener("keydown", function (e) {
+      if (!C.isSendKey(e)) return;
+      e.preventDefault();
+      if ($("sendBtn").disabled) return;
+      submitComposer(e);
+    });
+    /* Ctrl/Cmd+V com imagem ou arquivo copiado: vira anexo (texto colado segue normal) */
+    ta.addEventListener("paste", function (e) {
+      var cd = e.clipboardData; if (!cd) return;
+      var files = Array.prototype.slice.call(cd.files || []);
+      if (!files.length && cd.items) Array.prototype.forEach.call(cd.items, function (it) { if (it.kind === "file") { var f = it.getAsFile(); if (f) files.push(f); } });
+      if (!files.length) return;
+      var txt = (cd.getData("text/plain") || "").trim();
+      if (txt && !files.some(function (f) { return f.name && txt.indexOf(f.name) >= 0; })) return;   /* copiou texto (ex.: células do Excel): cola o texto */
+      e.preventDefault(); addFiles(files);
+    });
+    $("attachBtn").addEventListener("click", function () {
+      var c = findConv(S.chat.id); if (!c) return;
+      if (S.chat.mode === "note") { toast("Anexos só vão nas mensagens para o cliente. Volte para a mensagem.", { ms: 4500 }); return; }
+      var bloqueio = replyBlock(c); if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
+      $("fileInput").click();
+    });
+    $("fileInput").setAttribute("accept", C.ACCEPT_ATTR);
+    $("fileInput").addEventListener("change", function () { var l = Array.prototype.slice.call(this.files || []); this.value = ""; addFiles(l); });
+    var chat = $("chat"), depth = 0;
+    chat.addEventListener("dragenter", function (e) { if (hasFiles(e.dataTransfer)) { e.preventDefault(); depth++; chat.classList.add("drop-on"); } });
+    chat.addEventListener("dragover", function (e) { if (hasFiles(e.dataTransfer)) e.preventDefault(); });
+    chat.addEventListener("dragleave", function (e) { if (hasFiles(e.dataTransfer) && --depth <= 0) { depth = 0; chat.classList.remove("drop-on"); } });
+    chat.addEventListener("drop", function (e) { if (!hasFiles(e.dataTransfer)) return; e.preventDefault(); depth = 0; chat.classList.remove("drop-on"); addFiles(e.dataTransfer.files); });
+    /* soltar um arquivo fora da conversa não pode abrir o arquivo no lugar do app */
+    document.addEventListener("dragover", function (e) { if (hasFiles(e.dataTransfer)) e.preventDefault(); });
+    document.addEventListener("drop", function (e) { if (hasFiles(e.dataTransfer)) e.preventDefault(); });
+    $("imgViewerClose").addEventListener("click", closeViewer);
+    $("imgViewer").addEventListener("click", function (e) { if (e.target === this) closeViewer(); });
   }
   function autosize() { var ta = $("composerInput"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 128) + "px"; }
   function submitComposer(e) {
@@ -448,9 +658,11 @@
       return;
     }
     if (!CHAT_INTERNO) { toast("O envio pelo WhatsApp oficial ainda não está ligado. Use a nota interna ou agende um follow-up.", { ms: 5200 }); return; }
-    if (!text) return;
     var bloqueio = replyBlock(c);
+    var staged = S.files[c.id] || [];
+    if (!text && !staged.length) return;
     if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
+    if (staged.length) { enviarAnexos(c, text, staged.slice()); return; }
     enviarResposta(c, text);
   }
   /* envio pelo número oficial: o servidor confere o dono da conversa e a janela de 24 h, chama a Meta e grava o resultado */
@@ -1093,7 +1305,7 @@
   function leave() {
     stopPolling(); closeSheetNow(); document.body.classList.remove("chat-open");
     ["convBody", "leadBody", "fuBody", "filaBody", "equipeBody", "messages", "quickBar"].forEach(function (id) { clear($(id)); });
-    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast();
+    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast(); clearAllStaged(); closeViewer();
     try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) { /* sem suporte */ }
     document.title = "Peregrinos · Consultores"; S = freshState();
   }
@@ -1171,6 +1383,7 @@
     $("noteToggle").addEventListener("click", function () { var ta = $("composerInput"); S.drafts[S.chat.id] = S.chat.mode === "reply" ? ta.value : S.drafts[S.chat.id]; var toNote = S.chat.mode === "reply"; setMode(toNote ? "note" : "reply"); ta.value = toNote ? "" : (S.drafts[S.chat.id] || ""); autosize(); ta.focus(); });
     $("composer").addEventListener("submit", submitComposer);
     $("composerInput").addEventListener("input", autosize);
+    wireAttachments();
     $("jumpBottom").addEventListener("click", function () { var m = $("messages"); m.scrollTop = m.scrollHeight; S.chat.newBelow = false; S.chat.stick = true; this.hidden = true; });
     $("messages").addEventListener("scroll", function () {
       var m = this, near = m.scrollHeight - m.scrollTop - m.clientHeight < 90; S.chat.stick = near; if (near) { S.chat.newBelow = false; $("jumpBottom").hidden = true; }
@@ -1178,7 +1391,7 @@
     $("sheetClose").addEventListener("click", function () { closeSheet(); });
     $("sheetBackdrop").addEventListener("click", function () { closeSheet(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
+      if (e.key === "Escape") { if (!$("imgViewer").hidden) closeViewer(); else if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
       trapTab(e);
     });
     window.addEventListener("popstate", function (e) {

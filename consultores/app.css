@@ -367,3 +367,36 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 .quick button.form-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--azul-suave); border-color: var(--azul); color: var(--azul-profundo); font-weight: 800; }
 .quick button.form-chip .ic { width: 15px; height: 15px; }
 @media (prefers-color-scheme: dark) { .quick button.form-chip { color: #c7d9ee; } }
+
+/* anexos: botão, bandeja de arquivos, mídia nas bolhas, visualizador */
+.attach-btn { flex: none; width: 46px; height: 46px; min-height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); display: grid; place-items: center; padding: 0; }
+.attach-btn[aria-disabled="true"], .attach-btn:disabled { opacity: .45; }
+.composer.is-note .attach-btn { opacity: .45; }
+.attach-tray { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 8px 10px 0; background: var(--bg); scrollbar-width: none; }
+.attach-tray::-webkit-scrollbar { display: none; }
+.attach-item { flex: none; position: relative; display: flex; align-items: center; gap: 8px; max-width: 220px; min-height: 62px; padding: 6px 30px 6px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.attach-item .thumb { flex: none; width: 50px; height: 50px; border-radius: 8px; object-fit: cover; background: var(--surface2); display: grid; place-items: center; color: var(--azul); }
+.attach-item .thumb .ic { width: 24px; height: 24px; }
+.attach-item .ai-txt { min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.25; }
+.attach-item .ai-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.attach-item .ai-txt small { color: var(--muted); }
+.attach-item .ai-x { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; min-height: 24px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; padding: 0; }
+.attach-item .ai-x .ic { width: 14px; height: 14px; }
+.chat.drop-on::after { content: "Solte aqui para anexar"; position: absolute; inset: 8px; z-index: 30; display: grid; place-items: center; border: 2px dashed var(--azul); border-radius: 16px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--azul-profundo); font-weight: 800; font-size: 16px; pointer-events: none; }
+.media { display: flex; flex-direction: column; gap: 4px; margin: 0 0 2px; }
+.media-img { display: block; padding: 0; border: 0; background: transparent; border-radius: 10px; overflow: hidden; cursor: zoom-in; }
+.media-img img { display: block; max-width: min(260px, 100%); max-height: 320px; min-width: 120px; min-height: 90px; object-fit: cover; border-radius: 10px; background: var(--surface2); }
+.media video { max-width: min(280px, 100%); max-height: 320px; border-radius: 10px; background: #000; }
+.media audio { width: min(260px, 100%); height: 40px; }
+.media-doc { display: flex; align-items: center; gap: 10px; min-width: 190px; max-width: 280px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--azul) 10%, transparent); color: inherit; text-decoration: none; }
+.media-doc .ic { flex: none; width: 26px; height: 26px; color: var(--azul); }
+.media-doc .md-name { display: block; font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-doc small { display: block; opacity: .7; font-size: 11.5px; }
+.media-cap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.media-off { font-size: 12px; opacity: .7; }
+.img-viewer { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(env(safe-area-inset-top, 0px) + 56px) 12px 12px; }
+.img-viewer[hidden] { display: none; }
+.img-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.iv-bar { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; }
+.iv-open { color: #fff; font-weight: 700; font-size: 14px; text-decoration: underline; }
+.iv-bar .icon-btn { color: #fff; }

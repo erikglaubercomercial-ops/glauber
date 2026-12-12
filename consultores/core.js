@@ -136,6 +136,11 @@
     mensagem_vazia: "Escreva a mensagem antes de enviar.",
     mensagem_longa: "A mensagem passou de 4.000 caracteres. Divida em duas.",
     telefone_invalido: "Este contato está sem um telefone válido. A gestão precisa corrigir o cadastro.",
+    tipo_nao_aceito: "Esse tipo de arquivo o WhatsApp não aceita. Use imagem (JPG/PNG), vídeo MP4, áudio, PDF, Word, Excel, PowerPoint ou texto.",
+    arquivo_grande: "O arquivo é grande demais. Limites: imagem 5 MB, vídeo e áudio 16 MB, documento 20 MB.",
+    arquivo_inexistente: "Não consegui enviar o arquivo. Tente anexar de novo.",
+    legenda_longa: "A legenda passou de 1.000 caracteres. Encurte o texto.",
+    upload_falhou: "Não consegui subir o arquivo. Confira a conexão e tente de novo.",
     rede: "Sem conexão agora. Sua mensagem continua escrita aqui; tente de novo.",
     envio_recusado: "A Meta não aceitou o envio. Tente de novo; se continuar, avise a gestão.",
     erro_interno: "Não consegui enviar agora. Tente de novo."
@@ -373,6 +378,79 @@
     return { date: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()), time: pad2(d.getHours()) + ":" + pad2(d.getMinutes()) };
   }
 
+
+  /* ---------------- anexos (mesmas regras do banco: wa_media_kind / wa_media_max_bytes) ---------------- */
+  var MB = 1024 * 1024;
+  var MEDIA_MAX = { image: 5 * MB, video: 16 * MB, audio: 16 * MB, document: 20 * MB };
+  var MIME_BY_EXT = {
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", bmp: "image/bmp",
+    mp4: "video/mp4", "3gp": "video/3gpp", aac: "audio/aac", m4a: "audio/mp4", mp3: "audio/mpeg", amr: "audio/amr", ogg: "audio/ogg", opus: "audio/ogg",
+    pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain"
+  };
+  var KIND_BY_MIME = {
+    "image/jpeg": "image", "image/png": "image", "video/mp4": "video", "video/3gpp": "video",
+    "audio/aac": "audio", "audio/mp4": "audio", "audio/mpeg": "audio", "audio/amr": "audio", "audio/ogg": "audio",
+    "application/pdf": "document", "application/msword": "document",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "document", "application/vnd.ms-excel": "document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "document", "application/vnd.ms-powerpoint": "document",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "document", "text/plain": "document"
+  };
+  var CONVERTIBLE = { "image/webp": 1, "image/gif": 1, "image/bmp": 1 };   /* o app converte para JPEG antes de enviar */
+  var ACCEPT_ATTR = "image/*,video/mp4,video/3gpp,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt";
+  function fileExt(name) { var m = /\.([A-Za-z0-9]{1,5})$/.exec(str(name)); return m ? m[1].toLowerCase() : ""; }
+  /* → { ok, kind, mime, convert } ou { ok:false, code }; imagem JPEG/PNG acima de 5 MB também pede conversão (reduzir) */
+  function classifyFile(name, mime, size) {
+    var m = str(mime).split(";")[0].trim().toLowerCase();
+    if (!m || m === "application/octet-stream") m = MIME_BY_EXT[fileExt(name)] || m;
+    if (m === "image/jpg") m = "image/jpeg";
+    var kind = KIND_BY_MIME[m], convert = false;
+    if (!kind && CONVERTIBLE[m]) { kind = "image"; convert = true; m = "image/jpeg"; }
+    if (!kind) return { ok: false, code: "tipo_nao_aceito" };
+    if (size > 0 && size > MEDIA_MAX[kind]) {
+      if (kind === "image") return { ok: true, kind: kind, mime: m, convert: true };
+      return { ok: false, code: "arquivo_grande" };
+    }
+    return { ok: true, kind: kind, mime: m, convert: convert };
+  }
+  function fmtSize(b) {
+    b = Number(b) || 0;
+    if (b < 1024) return b + " B";
+    if (b < MB) return Math.round(b / 1024) + " KB";
+    return (b / MB).toFixed(b < 10 * MB ? 1 : 0).replace(".", ",") + " MB";
+  }
+  /* nome seguro para o caminho no Storage: sem acento, barra nem símbolo */
+  function safeFileName(name) {
+    var n = str(name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/\.{2,}/g, ".").replace(/^[-.]+|-+$/g, "").slice(0, 80);
+    return n || "arquivo";
+  }
+  /* tipo de exibição da mensagem: usa o tipo guardado; figurinha e voz entram como imagem e áudio */
+  function mediaKindOf(m) {
+    var t = str(m && m.msg_type), mime = str(m && m.media_mime).toLowerCase();
+    if (t === "sticker") return "image";
+    if (t === "voice") return "audio";
+    if (t === "image" || t === "video" || t === "audio" || t === "document") return t;
+    return mime.indexOf("image/") === 0 ? "image" : mime.indexOf("video/") === 0 ? "video" : mime.indexOf("audio/") === 0 ? "audio" : "document";
+  }
+  /* o webhook grava "[imagem] legenda" / "[documento] nome.pdf legenda": aqui sobra só a legenda */
+  function mediaCaption(m) {
+    var b = str(m && m.body).trim();
+    if (!m || !m.media_path) return b;
+    b = b.replace(/^\[(imagem|áudio|vídeo|documento|figurinha)\]\s*/i, "");
+    if (m.direction === "in" && m.media_name && b.indexOf(m.media_name) === 0) b = b.slice(m.media_name.length).trim();
+    return b;
+  }
+  /* quem digita Enter envia; Shift+Enter quebra a linha; durante a composição (acento, japonês…) o Enter não envia */
+  function isSendKey(e) {
+    return !!e && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229;
+  }
+  function pastedName(kind, mime, when) {
+    var d = when instanceof Date ? when : new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    var ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[str(mime).toLowerCase()] || "png";
+    return (kind || "imagem") + "-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "." + ext;
+  }
+
   /* ---------------- busca de leads (valor seguro para o filtro .or do PostgREST) ---------------- */
   function leadSearchFilter(q) {
     var t = str(q).normalize("NFC").replace(/[^\p{L}\p{N}\s@+_.-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -394,6 +472,8 @@
     convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,
     autoTitle: autoTitle, quickLabel: quickLabel, validateQuick: validateQuick, canEditQuick: canEditQuick, groupQuick: groupQuick,
     followupBucket: followupBucket, groupFollowups: groupFollowups, combineDateTime: combineDateTime, followupPresets: followupPresets,
-    toLocalInputs: toLocalInputs, leadSearchFilter: leadSearchFilter
+    toLocalInputs: toLocalInputs, leadSearchFilter: leadSearchFilter,
+    MEDIA_MAX: MEDIA_MAX, ACCEPT_ATTR: ACCEPT_ATTR, classifyFile: classifyFile, fmtSize: fmtSize, safeFileName: safeFileName, mediaKindOf: mediaKindOf,
+    mediaCaption: mediaCaption, isSendKey: isSendKey, pastedName: pastedName
   };
 });

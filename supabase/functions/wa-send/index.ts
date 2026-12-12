@@ -14,6 +14,10 @@
              { conversation_id, body }             → { ok, message_id, status }
              { action: "template", template, params: [..], conversation_id }          → { ok, message_id, conversation_id, status }
              { action: "template", template, params: [..], lead_id, phone }           (lead sem conversa: o banco a cria)
+             { action: "media", conversation_id, media_path, name, caption }          → { ok, message_id, status }
+             Anexo (imagem, vídeo, áudio, documento): o app grava o arquivo no Storage (wa-media/<conversa>/out/…) e pede o envio aqui;
+             o banco confere permissão, janela de 24 h, tipo e tamanho (wa_enqueue_media, migração 176) e esta função manda à Meta o link
+             temporário do arquivo.
              Modelo (template) é o único jeito de puxar conversa ou voltar depois de 24 h; o banco só aceita modelo APROVADO na Meta
              (wa_enqueue_template, migração 174).
    Os erros devolvem só um código curto: nunca o texto da Meta, o token, o telefone ou o conteúdo da mensagem.
@@ -32,7 +36,8 @@ const TELEFONE = /^[0-9]{6,15}$/;
 const MAX_CHARS = 4000;
 /* mensagens que o banco levanta (texto exato) → status HTTP da resposta */
 const ERROS_DO_BANCO = { sem_login: 401, sem_acesso: 403, fora_da_janela: 409, mensagem_vazia: 400, mensagem_longa: 400,
-  modelo_indisponivel: 409, modelo_recente: 409, parametros_invalidos: 400, lead_invalido: 400, telefone_invalido: 422 };
+  modelo_indisponivel: 409, modelo_recente: 409, parametros_invalidos: 400, lead_invalido: 400, telefone_invalido: 422,
+  tipo_nao_aceito: 415, arquivo_grande: 413, arquivo_inexistente: 400, legenda_longa: 400 };
 const NOME_MODELO = /^[a-z0-9_]{1,200}$/;
 
 function json(status, corpo) {
@@ -153,6 +158,71 @@ export function createHandler(deps) {
     return json(200, { ok: true, message_id: mensagem, conversation_id: linha.conv_id, status: "sent" });
   }
 
+  /* anexo: o arquivo já está no Storage; o banco confere tudo e a Meta recebe um link temporário */
+  async function enviarMidia(req, pedido) {
+    const convId = typeof pedido.conversation_id === "string" ? pedido.conversation_id : "";
+    const caminho = typeof pedido.media_path === "string" ? pedido.media_path : "";
+    const nome = typeof pedido.name === "string" ? pedido.name.slice(0, 200) : "";
+    const legenda = typeof pedido.caption === "string" ? pedido.caption.trim() : "";
+    if (!UUID.test(convId) || !caminho || caminho.length > 300 || caminho.indexOf(convId + "/out/") !== 0 || caminho.indexOf("..") >= 0) {
+      return json(400, { ok: false, code: "pedido_invalido" });
+    }
+    if (legenda.length > 1000) return json(400, { ok: false, code: "legenda_longa" });
+
+    if (!configurado) {
+      const teste = await doFetch(supaUrl + "/rest/v1/wa_conversations?select=is_test&id=eq." + convId, { method: "GET", headers: comLogin(req) })
+        .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+      if (!Array.isArray(teste) || !teste[0] || teste[0].is_test !== true) return json(503, { ok: false, code: "nao_configurado" });
+    }
+
+    const enf = await rpc("wa_enqueue_media", { p_conv: convId, p_path: caminho, p_name: nome, p_caption: legenda }, comLogin(req));
+    if (!enf.ok) {
+      if (enf.status === 401) return json(401, { ok: false, code: "sem_login" });
+      const msg = enf.dados && typeof enf.dados.message === "string" ? enf.dados.message.trim() : "";
+      if (Object.prototype.hasOwnProperty.call(ERROS_DO_BANCO, msg)) return json(ERROS_DO_BANCO[msg], { ok: false, code: msg });
+      console.error("wa-send: o banco recusou o anexo (HTTP " + enf.status + ")");
+      return json(500, { ok: false, code: "erro_interno" });
+    }
+    const linha = Array.isArray(enf.dados) ? enf.dados[0] : enf.dados;
+    if (!linha || !linha.message_id) return json(500, { ok: false, code: "erro_interno" });
+    const mensagem = linha.message_id;
+
+    if (linha.is_test) {
+      await marcar(mensagem, "sent", null, null);
+      return json(200, { ok: true, message_id: mensagem, status: "sent", simulado: true });
+    }
+    const para = String(linha.phone || "");
+    if (!TELEFONE.test(para)) {
+      await marcar(mensagem, "failed", null, "telefone_invalido");
+      return json(422, { ok: false, code: "telefone_invalido" });
+    }
+
+    /* link temporário (15 min) do arquivo privado */
+    let url = "";
+    try {
+      const cam = String(linha.media_path).split("/").map(encodeURIComponent).join("/");
+      const r = await doFetch(supaUrl + "/storage/v1/object/sign/wa-media/" + cam, {
+        method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, comServico()), body: JSON.stringify({ expiresIn: 900 })
+      });
+      const d = r.ok ? await r.json() : null;
+      if (d && typeof d.signedURL === "string") url = d.signedURL.indexOf("http") === 0 ? d.signedURL : supaUrl + "/storage/v1" + (d.signedURL.charAt(0) === "/" ? "" : "/") + d.signedURL;
+    } catch (e) { url = ""; }
+    if (!url) {
+      await marcar(mensagem, "failed", null, "arquivo");
+      return json(502, { ok: false, code: "erro_interno" });
+    }
+
+    const tipo = String(linha.media_type);
+    const corpo = { link: url };
+    if (tipo !== "audio" && linha.caption) corpo.caption = String(linha.caption);
+    if (tipo === "document") corpo.filename = String(linha.media_name || "arquivo");
+    const payload = { messaging_product: "whatsapp", recipient_type: "individual", to: para, type: tipo };
+    payload[tipo] = corpo;
+    const falha = await chamarMeta(mensagem, payload);
+    if (falha) return falha;
+    return json(200, { ok: true, message_id: mensagem, status: "sent" });
+  }
+
   return async function atender(req) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method !== "POST") return json(405, { ok: false, code: "metodo" });
@@ -164,6 +234,7 @@ export function createHandler(deps) {
 
     if (pedido.action === "status") return json(200, { ok: true, configured: configurado });
     if (pedido.action === "template") return await enviarModelo(req, pedido);
+    if (pedido.action === "media") return await enviarMidia(req, pedido);
     const convId = typeof pedido.conversation_id === "string" ? pedido.conversation_id : "";
     const texto = typeof pedido.body === "string" ? pedido.body.trim() : "";
     if (!UUID.test(convId)) return json(400, { ok: false, code: "pedido_invalido" });

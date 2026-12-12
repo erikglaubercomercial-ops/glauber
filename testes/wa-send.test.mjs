@@ -360,3 +360,100 @@ test("modelo: falha de rede na Meta marca falhou (rede)", async () => {
   assert.equal(r.status, 502); assert.equal((await r.json()).code, "rede");
   assert.equal(corpoDe(net.chamadas[2]).p_erro, "rede");
 });
+
+/* ---------------- anexos (action "media") ---------------- */
+const CAMINHO = CONV + "/out/1700000000-ab12-foto.jpg";
+function roteiroMidia(extra = {}) {
+  return (url, opts) => {
+    if (url.includes("/rest/v1/rpc/wa_enqueue_media")) return resposta(200, [Object.assign({ message_id: MSG, phone: "5599900000001", is_test: false, lead_id: null, media_type: "image", media_path: CAMINHO, media_mime: "image/jpeg", media_name: "foto.jpg", caption: "olha só" }, extra)]);
+    if (url.includes("/storage/v1/object/sign/wa-media/")) return resposta(200, { signedURL: "/object/sign/wa-media/" + CAMINHO + "?token=abc" });
+    if (url.includes("graph.facebook.com")) return resposta(200, { messages: [{ id: "wamid.MIDIA" }] });
+    if (url.includes("/rpc/wa_marcar_envio")) return resposta(204);
+    throw new Error("chamada inesperada: " + url);
+  };
+}
+
+test("anexo (imagem com legenda): banco, link temporário, Meta e resultado gravado", async () => {
+  const net = rede(roteiroMidia());
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "foto.jpg", caption: "olha só" }));
+  assert.equal(r.status, 200);
+  const enf = net.chamadas.find(c => rpcDe(c.url) === "wa_enqueue_media");
+  assert.deepEqual(corpoDe(enf), { p_conv: CONV, p_path: CAMINHO, p_name: "foto.jpg", p_caption: "olha só" });
+  assert.equal(enf.opts.headers.Authorization, LOGIN, "o banco recebe o login de quem pediu");
+  const sign = net.chamadas.find(c => c.url.includes("/storage/v1/object/sign/wa-media/"));
+  assert.equal(sign.opts.headers.Authorization, "Bearer " + CHAVE_SERVICO, "o link temporário usa a chave de serviço");
+  const meta = net.chamadas.find(c => c.url.includes("graph.facebook.com"));
+  const m = corpoDe(meta);
+  assert.equal(m.type, "image"); assert.equal(m.to, "5599900000001");
+  assert.equal(m.image.caption, "olha só");
+  assert.ok(m.image.link.startsWith(SUPA + "/storage/v1/object/sign/wa-media/" + CONV + "/out/"), m.image.link);
+  const fim = net.chamadas.find(c => rpcDe(c.url) === "wa_marcar_envio");
+  assert.deepEqual(corpoDe(fim), { p_message_id: MSG, p_status: "sent", p_wa_message_id: "wamid.MIDIA", p_erro: null });
+});
+
+test("anexo documento leva filename; áudio nunca leva legenda", async () => {
+  let net = rede(roteiroMidia({ media_type: "document", media_name: "Proposta.pdf", media_mime: "application/pdf" }));
+  let h = createHandler({ env: ENV, fetch: net.fetch });
+  await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "Proposta.pdf", caption: "olha só" }));
+  let m = corpoDe(net.chamadas.find(c => c.url.includes("graph.facebook.com")));
+  assert.equal(m.type, "document"); assert.equal(m.document.filename, "Proposta.pdf"); assert.equal(m.document.caption, "olha só");
+  net = rede(roteiroMidia({ media_type: "audio", caption: "" }));
+  h = createHandler({ env: ENV, fetch: net.fetch });
+  await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "som.ogg" }));
+  m = corpoDe(net.chamadas.find(c => c.url.includes("graph.facebook.com")));
+  assert.equal(m.type, "audio"); assert.equal("caption" in m.audio, false); assert.equal("filename" in m.audio, false);
+});
+
+test("anexo: caminho de outra conversa, com .. ou fora de /out/ é recusado sem tocar a rede", async () => {
+  const net = rede(nada);
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  for (const caminho of ["22222222-2222-4333-8444-555555555555/out/a.jpg", CONV + "/in/a.jpg", CONV + "/out/../x.jpg", "", CONV + "/out/" + "a".repeat(400)]) {
+    const r = await h(pedido({ action: "media", conversation_id: CONV, media_path: caminho, name: "a.jpg" }));
+    assert.equal(r.status, 400, caminho);
+    assert.equal((await r.json()).code, "pedido_invalido");
+  }
+  assert.equal(net.chamadas.length, 0);
+});
+
+test("anexo: erros do banco viram códigos (tipo, tamanho, janela, acesso)", async () => {
+  for (const [msg, status] of [["tipo_nao_aceito", 415], ["arquivo_grande", 413], ["fora_da_janela", 409], ["sem_acesso", 403], ["arquivo_inexistente", 400], ["legenda_longa", 400]]) {
+    const net = rede((url) => url.includes("wa_enqueue_media") ? resposta(400, { message: msg }) : nada());
+    const h = createHandler({ env: ENV, fetch: net.fetch });
+    const r = await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "a.jpg" }));
+    assert.equal(r.status, status, msg);
+    assert.equal((await r.json()).code, msg);
+    assert.equal(net.chamadas.some(c => c.url.includes("graph.facebook.com")), false, "não chama a Meta quando o banco recusa");
+  }
+});
+
+test("anexo sem segredos da Meta: só conversa de teste passa, e nada vai à Meta", async () => {
+  let net = rede((url) => url.includes("wa_conversations") ? resposta(200, [{ is_test: false }]) : nada());
+  let h = createHandler({ env: { SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: CHAVE_SERVICO }, fetch: net.fetch });
+  let r = await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "a.jpg" }));
+  assert.equal(r.status, 503);
+  net = rede((url) => {
+    if (url.includes("wa_conversations")) return resposta(200, [{ is_test: true }]);
+    if (url.includes("wa_enqueue_media")) return resposta(200, [{ message_id: MSG, phone: "900000000001", is_test: true, media_type: "image" }]);
+    if (url.includes("wa_marcar_envio")) return resposta(204);
+    return nada();
+  });
+  h = createHandler({ env: { SUPABASE_URL: SUPA, SUPABASE_SERVICE_ROLE_KEY: CHAVE_SERVICO }, fetch: net.fetch });
+  r = await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "a.jpg" }));
+  assert.equal(r.status, 200); assert.equal((await r.json()).simulado, true);
+  assert.equal(net.chamadas.some(c => c.url.includes("graph.facebook.com")), false);
+});
+
+test("anexo: Meta recusa → mensagem marcada como falha, resposta sem texto da Meta", async () => {
+  const net = rede((url, opts) => {
+    if (url.includes("graph.facebook.com")) return resposta(400, { error: { code: 131053, message: "texto secreto da Meta" } });
+    return roteiroMidia()(url, opts);
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "foto.jpg" }));
+  assert.equal(r.status, 502);
+  const txt = JSON.stringify(await r.json());
+  assert.equal(txt.includes("secreto"), false);
+  const fim = net.chamadas.find(c => rpcDe(c.url) === "wa_marcar_envio");
+  assert.equal(corpoDe(fim).p_status, "failed");
+});
