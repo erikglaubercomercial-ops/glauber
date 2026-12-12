@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap">
-<link rel="stylesheet" href="/consultores/app.css?v=6">
+<link rel="stylesheet" href="/consultores/app.css?v=7">
 </head>
 <body class="booting">
 
@@ -98,7 +98,7 @@
   <header class="topbar" id="topbar">
     <div class="brand">
       <span class="brand-mark"><img src="/consultores/icons/symbol-128.png" alt="" width="20" height="24"></span>
-      <h1>Peregrinos · Consultores</h1>
+      <h1>Peregrinos</h1>
     </div>
     <div class="top-actions">
       <span class="conn-pill" id="connPill" hidden><svg class="ic"><use href="#i-wifi-off"/></svg>Sem conexão</span>
@@ -127,7 +127,8 @@
 
         <section class="view" id="view-leads" aria-labelledby="h-leads" hidden>
           <div class="view-head">
-            <h2 class="sr-only" id="h-leads">Leads</h2>
+            <h2 class="sr-only" id="h-leads">CRM · Leads</h2>
+            <div class="seg" id="crmSeg" role="group" aria-label="Seção do CRM" hidden></div>
             <div class="search"><svg class="ic"><use href="#i-search"/></svg>
               <input id="leadSearch" type="search" placeholder="Nome, e-mail ou telefone" aria-label="Buscar leads por nome, e-mail ou telefone" autocomplete="off"></div>
             <div class="chips" id="leadChips" role="group" aria-label="Filtrar leads"></div>
@@ -137,24 +138,17 @@
 
         <section class="view" id="view-followups" aria-labelledby="h-followups" hidden>
           <div class="view-head row">
-            <h2 id="h-followups">Follow-ups</h2>
+            <div class="hoje-title"><h2 id="h-followups">Hoje</h2><p class="view-sub" id="hojeSub"></p></div>
             <button class="btn btn-primary btn-sm" id="fuNew" type="button"><svg class="ic"><use href="#i-plus"/></svg>Novo</button>
           </div>
           <div class="view-head sub" id="fuChipsWrap" hidden><div class="chips" id="fuChips" role="group" aria-label="Filtrar follow-ups"></div></div>
           <div class="view-body" id="fuBody"></div>
         </section>
 
-        <section class="view" id="view-fila" aria-labelledby="h-fila" hidden>
-          <div class="view-head">
-            <h2 id="h-fila">Fila sem consultor</h2>
-            <p class="view-sub" id="filaSub"></p>
-          </div>
-          <div class="view-body" id="filaBody"></div>
-        </section>
-
         <section class="view" id="view-equipe" aria-labelledby="h-equipe" hidden>
           <div class="view-head">
-            <h2 id="h-equipe">Equipe</h2>
+            <h2 class="sr-only" id="h-equipe">CRM · Equipe</h2>
+            <div class="seg" id="crmSeg2" role="group" aria-label="Seção do CRM" hidden></div>
             <p class="view-sub">Conversas e follow-ups de cada pessoa neste momento.</p>
           </div>
           <div class="view-body" id="equipeBody"></div>
@@ -173,7 +167,7 @@
         <header class="chat-head">
           <button class="icon-btn back-btn" id="chatBack" type="button" aria-label="Voltar para a lista"><svg class="ic"><use href="#i-back"/></svg></button>
           <span class="avatar" id="chatAvatar"></span>
-          <div class="who"><h2 id="chatName"></h2><p id="chatSub"></p></div>
+          <button class="who who-btn" id="chatWho" type="button" aria-label="Abrir a ficha do cliente"><h2 id="chatName"></h2><p id="chatSub"></p></button>
           <button class="btn btn-azul btn-sm" id="chatAssign" type="button" hidden>Atribuir</button>
           <button class="icon-btn" id="chatInfo" type="button" aria-label="Detalhes do lead"><svg class="ic"><use href="#i-info"/></svg></button>
         </header>
@@ -222,7 +216,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="/config.js?v=1794442137"></script>
 <script src="/auth.js?v=1794653347"></script>
-<script src="/consultores/core.js?v=8"></script>
-<script src="/consultores/app.js?v=8"></script>
+<script src="/consultores/core.js?v=9"></script>
+<script src="/consultores/app.js?v=9"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@
    Estratégia: internet primeiro; se não houver internet (ou ela estiver muito lenta), usa a cópia guardada. */
 "use strict";
 
-const CACHE = "consultores-shell-v8";
+const CACHE = "consultores-shell-v9";
 const SLOW_MS = 5000;
 
 function isShellPath(path) {
