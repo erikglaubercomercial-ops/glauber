@@ -1646,7 +1646,13 @@
   /* o teclado do celular encolhe a área visível: a tela acompanha (iOS não faz isso sozinho) */
   function syncViewport() {
     var vv = window.visualViewport; if (!vv) return;
-    var apply = function () { document.documentElement.style.setProperty("--vvh", Math.round(vv.height) + "px"); if (vv.offsetTop > 0) window.scrollTo(0, 0); };
+    /* só encolhe a tela quando o teclado está aberto; sem teclado, o iOS (app instalado) devolve uma altura menor que a tela e deixava uma faixa vazia embaixo */
+    var apply = function () {
+      var teclado = (window.innerHeight - vv.height) > 120;
+      if (teclado) document.documentElement.style.setProperty("--vvh", Math.round(vv.height) + "px");
+      else document.documentElement.style.removeProperty("--vvh");
+      if (vv.offsetTop > 0) window.scrollTo(0, 0);
+    };
     vv.addEventListener("resize", apply); vv.addEventListener("scroll", apply); apply();
   }
   function registerSW() {
