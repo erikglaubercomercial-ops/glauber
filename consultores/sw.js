@@ -5,7 +5,7 @@
    Estratégia: internet primeiro; se não houver internet (ou ela estiver muito lenta), usa a cópia guardada. */
 "use strict";
 
-const CACHE = "consultores-shell-v10";
+const CACHE = "consultores-shell-v11";
 const SLOW_MS = 5000;
 
 function isShellPath(path) {
@@ -82,8 +82,8 @@ self.addEventListener("push", function (event) {
     body: String(d.body || "").slice(0, 140),
     tag: d.tag ? String(d.tag).slice(0, 60) : undefined,
     renotify: !!d.tag,
-    icon: "/consultores/icons/icon-192.png",
-    badge: "/consultores/icons/favicon-32.png",
+    icon: "/consultores/icons/icon-192.png?v=2",
+    badge: "/consultores/icons/favicon-32.png?v=2",
     data: { url: url, kind: d.kind || "" }
   }));
 });
