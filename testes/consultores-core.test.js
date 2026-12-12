@@ -369,4 +369,16 @@ t("gravação de áudio: escolhe só formato que a Meta aceita (WebM nunca)", ()
   for (const c of ["microfone_negado", "sem_microfone", "gravacao_nao_suportada", "audio_vazio"]) assert.ok(!/Não consegui enviar agora/.test(C.erroEnvio(c)), c);
 });
 
+t("avisos: chave VAPID em base64url vira bytes e o destino do aviso é lido com segurança", () => {
+  const b = C.urlB64ToBytes("BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcpD3d9vfBTlW5Uy3pFxbg7k4gBhr9PB9ZN-W1BbHImKPvtmq0S7rlRIk0");
+  assert.strictEqual(b.length, 65); assert.strictEqual(b[0], 4);
+  const id = "11111111-2222-4333-8444-555555555555";
+  assert.deepStrictEqual(C.parseOpen("conv:" + id), { kind: "conv", id });
+  assert.deepStrictEqual(C.parseOpen("lead:" + id.toUpperCase()), { kind: "lead", id });
+  assert.deepStrictEqual(C.parseOpen("hoje"), { kind: "hoje", id: null });
+  for (const ruim of ["", null, "conv:abc", "conv:" + id + "x", "javascript:alert(1)", "../x", "conv:" + id + "&a=1"]) assert.strictEqual(C.parseOpen(ruim), null, String(ruim));
+  assert.deepStrictEqual(C.openFromUrl("/consultores/?open=conv:" + id), { kind: "conv", id });
+  assert.strictEqual(C.openFromUrl("/consultores/?x=1"), null); assert.strictEqual(C.openFromUrl("::::"), null);
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));

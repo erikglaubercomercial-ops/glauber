@@ -1421,6 +1421,88 @@
     });
   }
 
+  /* ---------------- avisos no celular (Web Push) ---------------- */
+  var PUSH_ASKED = "consultores-push-asked";
+  function pushSupported() { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; }
+  function isIos() { return /iphone|ipad|ipod/i.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); }
+  function isStandalone() { return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; }
+  function pushRegistration() { return navigator.serviceWorker.getRegistration("/consultores/"); }
+  function currentPushSub() { return pushRegistration().then(function (reg) { return reg && reg.pushManager ? reg.pushManager.getSubscription() : null; }); }
+  function pushState() {
+    if (!pushSupported()) return Promise.resolve(isIos() && !isStandalone() ? "ios_instalar" : "sem_suporte");
+    if (Notification.permission === "denied") return Promise.resolve("bloqueado");
+    return currentPushSub().then(function (sub) { return sub && Notification.permission === "granted" ? "ligado" : "desligado"; }).catch(function () { return "desligado"; });
+  }
+  var PUSH_TEXT = { ligado: "Avisos ligados neste aparelho · desligar", desligado: "Ligar avisos neste aparelho", bloqueado: "Avisos bloqueados no navegador",
+    ios_instalar: "Avisos: instale o app (Compartilhar › Adicionar à Tela de Início)", sem_suporte: "Este navegador não tem avisos no celular" };
+  function paintPushBtn() {
+    var btn = $("pushBtn"); if (!btn || !S.me) return Promise.resolve();
+    return pushState().then(function (st) {
+      btn.hidden = false; btn.setAttribute("data-state", st); $("pushBtnText").textContent = PUSH_TEXT[st];
+      btn.disabled = st === "bloqueado" || st === "ios_instalar" || st === "sem_suporte";
+    });
+  }
+  function registerDevice(sub) {
+    var j = sub.toJSON(), k = j.keys || {};
+    return supabase.rpc("push_register", { p_endpoint: sub.endpoint, p_p256dh: k.p256dh || "", p_auth: k.auth || "", p_ua: navigator.userAgent || "" }).then(function (r) { if (r.error) throw fail("registrar aparelho", r.error); });
+  }
+  function enablePush() {
+    return supabase.functions.invoke("push-send", { method: "GET" }).then(function (r) {
+      var d = r && r.data;
+      if (!d || !d.configured || !d.key) { toast("Os avisos ainda não foram ligados pela equipe técnica.", { ms: 5000 }); return null; }
+      return Notification.requestPermission().then(function (perm) {
+        if (perm !== "granted") { toast(perm === "denied" ? "Sem permissão: libere as notificações deste site nas configurações do navegador." : "Tudo bem. Você pode ligar depois pelo menu da conta.", { ms: 5500 }); return null; }
+        return pushRegistration().then(function (reg) {
+          if (!reg) throw new Error("sem service worker");
+          return reg.pushManager.getSubscription().then(function (old) { return old || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: C.urlB64ToBytes(d.key) }); });
+        }).then(function (sub) { return registerDevice(sub).then(function () { toast("Avisos ligados neste aparelho."); }); });
+      });
+    }).catch(function (e) { logErr("ligar avisos", e); toast("Não consegui ligar os avisos agora. Tente de novo.", { error: true }); }).then(paintPushBtn);
+  }
+  function disablePush() {
+    return currentPushSub().then(function (sub) {
+      if (!sub) return null;
+      var ep = sub.endpoint;
+      return supabase.rpc("push_unregister", { p_endpoint: ep }).then(function () { return sub.unsubscribe(); });
+    }).then(function () { toast("Avisos desligados neste aparelho."); })
+      .catch(function (e) { logErr("desligar avisos", e); toast("Não consegui desligar agora.", { error: true }); }).then(paintPushBtn);
+  }
+  /* ao entrar: se o aparelho já tem aviso ligado, garante que ele pertence a QUEM entrou (troca de usuário no mesmo celular) */
+  function syncPushOnEnter() {
+    if (!pushSupported() || Notification.permission !== "granted") return Promise.resolve();
+    return currentPushSub().then(function (sub) { if (sub) return registerDevice(sub); }).catch(function (e) { logErr("renovar aparelho", e); });
+  }
+  /* uma vez por aparelho: oferece ligar os avisos */
+  function offerPushOnce() {
+    try { if (localStorage.getItem(PUSH_ASKED)) return; } catch (e) { return; }
+    if (!pushSupported() || Notification.permission !== "default") return;
+    try { localStorage.setItem(PUSH_ASKED, "1"); } catch (e) { /* sem armazenamento */ }
+    setTimeout(function () { if (S.me) toast("Quer receber aviso de cliente novo e de resposta?", { ms: 12000, action: { label: "Ligar avisos", fn: enablePush } }); }, 2500);
+  }
+  /* o aparelho sai da conta: para de receber os avisos desta pessoa (volta ao entrar de novo) */
+  function dropDeviceOnLogout() {
+    if (!pushSupported()) return Promise.resolve();
+    return currentPushSub().then(function (sub) { return sub ? supabase.rpc("push_unregister", { p_endpoint: sub.endpoint }) : null; }).catch(function () { /* melhor esforço */ });
+  }
+  /* destino vindo do aviso (?open= no endereço ou clique na notificação com o app já aberto) */
+  function openTarget(t) {
+    if (!t || !S.me || !S.caps || !S.caps.allowed) return;
+    if (t.kind === "hoje") { closeSheetNow(); switchTab("hoje"); return; }
+    if (t.kind === "conv") {
+      var go = function () { if (findConv(t.id)) { closeSheetNow(); switchTab("conversas"); openChat(t.id); return true; } return false; };
+      if (!go()) refreshConvs({ silent: true }).catch(function () {}).then(function () { if (!go()) toast("Esta conversa não está mais disponível para você."); });
+      return;
+    }
+    if (t.kind === "lead") {
+      ensureLeads([t.id]).catch(function () {}).then(function () { closeSheetNow(); if (S.leadsById[t.id]) openLeadChat(t.id); else toast("Este lead não está mais disponível para você."); });
+    }
+  }
+  function takePendingOpen() {
+    var t = null;
+    try { var u = new URL(location.href); t = C.parseOpen(u.searchParams.get("open")); if (u.searchParams.has("open")) { u.searchParams.delete("open"); history.replaceState(history.state, "", u.pathname + (u.search || "") + u.hash); } } catch (e) { /* sem URL */ }
+    return t;
+  }
+
   /* ---------------- ciclo de vida ---------------- */
   function show(which) {
     $("screenBoot").hidden = which !== "boot"; $("screenLogin").hidden = which !== "login"; $("screenBlocked").hidden = which !== "blocked"; $("app").hidden = which !== "app";
@@ -1433,7 +1515,8 @@
     $("meName").textContent = S.me.name; $("meRole").textContent = S.me.role + (S.me.secondaryRole ? " · " + S.me.secondaryRole : "");
   }
   function enter(sess) {
-    S = freshState(); S.me = sess; S.caps = C.capsFor(sess);
+    var pendingOpen = (S && S.pendingOpen) || takePendingOpen();
+    S = freshState(); S.me = sess; S.caps = C.capsFor(sess); S.pendingOpen = pendingOpen;
     try { S.tab = sessionStorage.getItem("consultores-tab") || "conversas"; } catch (e) { /* sem armazenamento */ }
     if (!S.caps.allowed) { show("blocked"); return Promise.resolve(); }
     paintMe(); buildNav(); renderConvChips(); renderLeadChips(); renderFuChips(); renderConvList(); renderFollowups(); renderQuickBar();
@@ -1443,6 +1526,8 @@
     return Promise.all(jobs.map(function (p) { return p.catch(function (e) { logErr("carga inicial", e); }); })).then(function () {
       if (!S.convsLoaded) { S.convsError = true; renderConvList(); }
       renderConvChips(); renderConvList(); renderQueue(); renderTeam(); renderFollowups(); renderQuickBar(); updateBadges(); startPolling();
+      paintPushBtn(); syncPushOnEnter(); offerPushOnce();
+      var pend = S.pendingOpen || takePendingOpen(); S.pendingOpen = null; if (pend) openTarget(pend);
     });
   }
   function leave() {
@@ -1521,6 +1606,12 @@
     $("fuNew").addEventListener("click", function () { openFollowupForm({}); });
     $("chatBack").addEventListener("click", closeChat);
     $("chatInfo").addEventListener("click", function () { openContactSheet(S.chat.id); });
+    $("pushBtn").addEventListener("click", function () { $("meMenu").hidden = true; pushState().then(function (st) { if (st === "ligado") disablePush(); else if (st === "desligado") enablePush(); }); });
+    if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
+      var m = e.data || {};
+      if (m.type === "open") openTarget(C.openFromUrl(m.url));
+      else if (m.type === "resubscribe" && S.me) syncPushOnEnter();
+    });
     $("chatWho").addEventListener("click", function () { openContactSheet(S.chat.id); });
     $("chatAssign").addEventListener("click", function () { openAssignSheet(S.chat.id); });
     $("quickMore").addEventListener("click", openQuickSheet);
@@ -1550,7 +1641,7 @@
   }
   function doLogout() {
     $("meMenu").hidden = true;
-    Promise.resolve(signOut()).catch(function (e) { logErr("sair", e); }).then(function () { if (S.me) leave(); showLogin(); });
+    dropDeviceOnLogout().then(function () { return signOut(); }).catch(function (e) { logErr("sair", e); }).then(function () { if (S.me) leave(); showLogin(); });
   }
   /* o teclado do celular encolhe a área visível: a tela acompanha (iOS não faz isso sozinho) */
   function syncViewport() {
