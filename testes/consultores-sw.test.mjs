@@ -34,7 +34,7 @@ test("push: mostra SEMPRE a notificação (iOS/Chrome exigem), com título, text
   assert.equal(sw.mostradas.length, 1);
   const n = sw.mostradas[0];
   assert.equal(n.titulo, "Ana Paula"); assert.equal(n.op.body, "Oi! Quero saber da Irlanda"); assert.equal(n.op.tag, "conv-1"); assert.equal(n.op.renotify, true);
-  assert.equal(n.op.data.url, "/consultores/?open=conv:abc"); assert.match(n.op.icon, /icon-192\.png$/);
+  assert.equal(n.op.data.url, "/consultores/?open=conv:abc"); assert.match(n.op.icon, /icon-192\.png\?v=2$/);
 });
 test("push: dado ruim não quebra (mostra aviso genérico) e destino fora do app é trocado pelo início do app", async () => {
   const sw = carregar();
