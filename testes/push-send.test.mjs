@@ -129,3 +129,10 @@ test("função: fila vazia responde 0; banco fora do ar responde 502 sem vazar d
   const r2 = await h2(req("POST")); assert.equal(r2.status, 502); assert.deepEqual(await r2.json(), { ok: false, erro: "fila" });
   assert.equal((await h(req("DELETE"))).status, 405);
 });
+
+test("CORS vale para o CRM e para o endereço da Vercel do projeto; origem estranha recebe o do CRM", async () => {
+  const h = createHandler({ env: {}, fetch: async () => new Response("{}") });
+  const com = (o) => h(new Request("https://x.invalid/push-send", { method: "OPTIONS", headers: { origin: o } }));
+  assert.equal((await com("https://peregrinosintercambio-pi.vercel.app")).headers.get("access-control-allow-origin"), "https://peregrinosintercambio-pi.vercel.app");
+  assert.equal((await com("https://estranho.example")).headers.get("access-control-allow-origin"), "https://crm.peregrinosintercambio.com");
+});

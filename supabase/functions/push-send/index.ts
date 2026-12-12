@@ -15,6 +15,7 @@
 import { sendPush } from "./webpush.js";
 
 const SITE_ORIGIN = "https://crm.peregrinosintercambio.com";
+const ORIGENS = [SITE_ORIGIN, "https://peregrinosintercambio-pi.vercel.app"];   /* CRM + endereço da Vercel do mesmo projeto */
 const CORS = {
   "Access-Control-Allow-Origin": SITE_ORIGIN, "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Max-Age": "600", "Vary": "Origin"
@@ -63,6 +64,12 @@ export function createHandler(deps) {
     return { ok: res.ok, status: res.status, dados: dados };
   }
   return async function handler(req) {
+    const res = await atender(req);
+    const origem = req.headers.get("origin") || "";
+    if (ORIGENS.indexOf(origem) >= 0) res.headers.set("Access-Control-Allow-Origin", origem);
+    return res;
+  };
+  async function atender(req) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const url = new URL(req.url);
     if (req.method === "GET") {
@@ -80,7 +87,7 @@ export function createHandler(deps) {
     if (!fim.ok) console.error("push-send: push_finish falhou (HTTP " + fim.status + ")");
     if (mortos.length) await rpc("push_drop_subs", { p_ids: mortos });
     return json(200, { ok: true, enviados: resultados.filter((r) => r.ok).length, falhas: resultados.filter((r) => !r.ok).length, aparelhos_removidos: mortos.length });
-  };
+  }
 }
 
 if (typeof Deno !== "undefined" && typeof Deno.serve === "function") {
