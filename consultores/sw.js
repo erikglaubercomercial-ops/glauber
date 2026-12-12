@@ -5,7 +5,7 @@
    Estratégia: internet primeiro; se não houver internet (ou ela estiver muito lenta), usa a cópia guardada. */
 "use strict";
 
-const CACHE = "consultores-shell-v8";
+const CACHE = "consultores-shell-v10";
 const SLOW_MS = 5000;
 
 function isShellPath(path) {
@@ -69,4 +69,44 @@ self.addEventListener("fetch", function (event) {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/consultores/sw.js" || !isShellPath(url.pathname)) return;
   event.respondWith(networkFirst(request));
+});
+
+/* ---------------- avisos (Web Push) ----------------
+   O texto chega criptografado de fim a fim (só este aparelho decifra). Mostramos SEMPRE uma notificação: iOS e Chrome cancelam
+   o aviso do aparelho que recebe push sem mostrar nada. Nada é guardado aqui; o clique só leva ao destino. */
+self.addEventListener("push", function (event) {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data ? event.data.text() : "" }; }
+  const url = typeof d.url === "string" && d.url.indexOf("/consultores/") === 0 ? d.url : "/consultores/";
+  event.waitUntil(self.registration.showNotification(String(d.title || "Peregrinos").slice(0, 80), {
+    body: String(d.body || "").slice(0, 140),
+    tag: d.tag ? String(d.tag).slice(0, 60) : undefined,
+    renotify: !!d.tag,
+    icon: "/consultores/icons/icon-192.png",
+    badge: "/consultores/icons/favicon-32.png",
+    data: { url: url, kind: d.kind || "" }
+  }));
+});
+
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/consultores/";
+  event.waitUntil((async function () {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const mine = wins.filter(function (w) { return w.url.indexOf("/consultores/") >= 0; });
+    if (mine.length) {
+      const w = mine.find(function (x) { return x.focused; }) || mine[0];
+      try { await w.focus(); } catch (e) { /* o navegador pode recusar */ }
+      w.postMessage({ type: "open", url: url });
+      return;
+    }
+    await self.clients.openWindow(url);
+  })());
+});
+
+/* o navegador trocou a assinatura (chave expirou): o app registra de novo ao abrir */
+self.addEventListener("pushsubscriptionchange", function (event) {
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (wins) {
+    wins.forEach(function (w) { w.postMessage({ type: "resubscribe" }); });
+  }));
 });

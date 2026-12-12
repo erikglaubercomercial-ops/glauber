@@ -480,6 +480,25 @@
     return prefix + "-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "." + ext;
   }
 
+
+  /* ---------------- avisos no celular (Web Push) ---------------- */
+  function urlB64ToBytes(s) {
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "=";
+    var bin = atob(s), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  /* destino de um aviso: "conv:<uuid>" | "lead:<uuid>" | "hoje" (vem de ?open= no endereço ou do clique na notificação) */
+  function parseOpen(v) {
+    var s = String(v || "").trim(), m = /^(conv|lead):([0-9a-f-]{36})$/i.exec(s);
+    if (m) return { kind: m[1].toLowerCase(), id: m[2].toLowerCase() };
+    if (s === "hoje") return { kind: "hoje", id: null };
+    return null;
+  }
+  function openFromUrl(u) {
+    try { return parseOpen(new URL(u, "https://x.invalid").searchParams.get("open")); } catch (e) { return null; }
+  }
+
   /* ---------------- busca de leads (valor seguro para o filtro .or do PostgREST) ---------------- */
   function leadSearchFilter(q) {
     var t = str(q).normalize("NFC").replace(/[^\p{L}\p{N}\s@+_.-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -504,6 +523,7 @@
     toLocalInputs: toLocalInputs, leadSearchFilter: leadSearchFilter,
     MEDIA_MAX: MEDIA_MAX, ACCEPT_ATTR: ACCEPT_ATTR, classifyFile: classifyFile, fmtSize: fmtSize, safeFileName: safeFileName, mediaKindOf: mediaKindOf,
     mediaCaption: mediaCaption, isSendKey: isSendKey, pastedName: pastedName,
-    pickRecorderType: pickRecorderType, fmtTimer: fmtTimer, audioName: audioName
+    pickRecorderType: pickRecorderType, fmtTimer: fmtTimer, audioName: audioName,
+    urlB64ToBytes: urlB64ToBytes, parseOpen: parseOpen, openFromUrl: openFromUrl
   };
 });

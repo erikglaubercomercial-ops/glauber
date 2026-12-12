@@ -413,3 +413,25 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
 .rec-cancel { flex: none; width: 46px; height: 46px; min-height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); display: grid; place-items: center; padding: 0; }
 .composer.is-recording > :not(.rec-bar):not(.send-btn) { display: none; }
+
+/* ---- 3 menus: topo fininho, segmento do CRM, título do Hoje, respostas rápidas compactas ---- */
+.topbar { min-height: 36px; padding: calc(3px + var(--sat)) 12px 3px; }
+.brand-mark { width: 24px; height: 24px; border-radius: 6px; }
+.brand-mark img { width: 16px; height: 19px; }
+.brand h1 { font-size: 13.5px; letter-spacing: .01em; }
+.menu { top: calc(40px + var(--sat)); }
+.seg { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--line); margin-bottom: 8px; }
+.seg[hidden] { display: none; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 9px; padding: 7px 10px; min-height: 36px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--azul-profundo); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+@media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { color: #c7d9ee; } }
+.hoje-title h2 { font-size: 18px; }
+.queue-sub { padding: 8px 14px 4px; }
+.chat-head .who-btn { text-align: left; border: 0; background: transparent; padding: 2px 4px; min-height: 40px; border-radius: 10px; font: inherit; color: inherit; cursor: pointer; }
+.chat-head .who-btn:hover { background: var(--azul-suave); }
+.quick-bar { padding: 5px 10px 0; gap: 6px; }
+.quick { gap: 5px; padding: 0 1px 2px; }
+.quick button { padding: 3px 10px; font-size: 12px; min-height: 30px; max-width: min(58vw, 190px); }
+.quick button.form-chip { padding: 3px 10px; }
+.quick-more { width: 38px; height: 32px; min-height: 32px; }
+.deal-block .hint { margin-bottom: 10px; }
