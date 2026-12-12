@@ -493,6 +493,11 @@
   }
   function renderQuickBar() {
     var bar = $("quickBar"); clear(bar);
+    var cur = findConv(S.chat.id);
+    if (cur && !isVirtual(cur) && !cur.is_test) {
+      bar.appendChild(h("button", { type: "button", role: "listitem", class: "form-chip", onclick: function () { openLeadForm(cur.id); } },
+        ic("users"), cur.lead_id ? "Dados do lead" : "Cadastrar lead"));
+    }
     var name = clientName(), list = [];
     C.groupQuick(visibleQuick()).forEach(function (g) { list = list.concat(g.items); });
     if (!S.quickLoaded) {
@@ -666,6 +671,7 @@
     var actions = [];
     actions.push(wa ? h("a", { class: "btn btn-azul", href: wa, target: "_blank", rel: "noopener noreferrer", onclick: function () { markContacted(lead.id); } }, ic("chat"), "WhatsApp") : h("button", { class: "btn", type: "button", disabled: true }, ic("chat"), "Sem telefone"));
     if (tel) actions.push(h("a", { class: "btn", href: tel }, ic("phone"), "Ligar"));
+    if (conv && !conv.is_test) actions.push(h("button", { class: "btn", type: "button", onclick: function () { openLeadForm(conv.id); } }, ic("pencil"), "Editar dados"));
     if (conv) actions.push(h("button", { class: "btn", type: "button", onclick: function () {
       if (S.chat.id === conv.id) { closeSheet(); return; }
       closeSheet(isNarrow() ? { keepEntry: true, noFocus: true } : { noFocus: true }); switchTab("conversas"); openChat(conv.id);
@@ -940,6 +946,78 @@
       toast(key ? ASSIGN_ERRORS[key] : "Não consegui atribuir. Tente de novo.", { error: true });
     });
   }
+  /* ficha do lead dentro da conversa: cria o lead (conversa sem lead) ou completa o que já existe; o banco confere quem pode (wa_salvar_lead) */
+  var LEAD_CATEGORIES = ["Intercâmbio de Idiomas", "High School", "Au Pair", "Work and Travel", "Graduação/Pós no Exterior", "Vistos e Documentação", "Outro"];
+  var LEAD_FORM_ERRORS = {
+    sem_acesso: "Esta conversa não está com você. Peça para a gestão atribuir.",
+    sem_login: "Sua sessão expirou. Entre de novo.",
+    nome_invalido: "Escreva o nome do cliente (pelo menos 2 letras).",
+    email_invalido: "Confira o e-mail: parece incompleto.",
+    categoria_invalida: "Escolha uma categoria da lista.",
+    consultor_invalido: "Escolha quem vai atender esta conversa.",
+    conversa_de_teste: "Conversa de teste não vira lead.",
+    conversa_nao_encontrada: "Não achei esta conversa. Atualize a tela."
+  };
+  function leadFormError(err) {
+    var raw = (err && (err.message || (err.detail && err.detail.message))) || "";
+    var key = Object.keys(LEAD_FORM_ERRORS).filter(function (k) { return raw.indexOf(k) >= 0; })[0];
+    return key ? LEAD_FORM_ERRORS[key] : "Não consegui salvar. Tente de novo.";
+  }
+  function openLeadForm(convId) {
+    var c = findConv(convId); if (!c || isVirtual(c)) return;
+    var lead = convLead(c);
+    openSheet({ key: "leadform", title: lead ? "Dados do lead" : "Cadastrar lead", sub: lead ? "Complete o que o cliente contou. Campo em branco não apaga o que já está salvo." : "O app já trouxe o nome e o telefone da conversa.", keepFocus: false, render: function (body) {
+      if (!lead) { renderLeadForm(body, c, null); return; }
+      body.appendChild(loadingLines(4));
+      must(supabase.from("leads").select("id,name,email,category,pretende_vir,como_conheceu").eq("id", lead.id).limit(1), "lead").then(function (rows) {
+        if (sheetState.key !== "leadform") return;
+        renderLeadForm(clear($("sheetBody")), c, (rows && rows[0]) || lead);
+      }).catch(function (e) { logErr("ficha do lead", e); if (sheetState.key === "leadform") { clear($("sheetBody")).appendChild(stateBox("Não consegui abrir a ficha", "Confira a conexão e tente de novo.")); } });
+    } });
+  }
+  function renderLeadForm(body, c, lead) {
+    var isNew = !lead, startName = lead ? lead.name : (c.contact_name || "");
+    if (/^WhatsApp \+/.test(startName)) startName = "";
+    var f = {
+      name: h("input", { type: "text", id: "lfName", maxlength: "120", autocomplete: "off" }),
+      email: h("input", { type: "email", id: "lfEmail", maxlength: "200", autocomplete: "off", inputmode: "email" }),
+      cat: h("select", { id: "lfCat" }, [h("option", { value: "" }, isNew ? "Outro (padrão)" : "Manter como está")].concat(LEAD_CATEGORIES.map(function (k) { return h("option", { value: k }, k); }))),
+      pre: h("input", { type: "text", id: "lfPre", maxlength: "80", autocomplete: "off", placeholder: "Ex.: abril de 2027, em 6 meses" }),
+      como: h("input", { type: "text", id: "lfComo", maxlength: "120", autocomplete: "off", placeholder: "Ex.: Instagram, indicação de amigo" }),
+      obs: h("textarea", { id: "lfObs", rows: "3", maxlength: "1000", placeholder: "O que o cliente contou: destino, duração, dúvidas…" })
+    };
+    f.name.value = startName; f.email.value = (lead && lead.email) || ""; f.cat.value = (lead && lead.category) || "";
+    f.pre.value = (lead && lead.pretende_vir) || ""; f.como.value = (lead && lead.como_conheceu) || "";
+    var who = null;
+    if (isNew && S.caps.assign) {
+      who = h("select", { id: "lfWho" }, [h("option", { value: "" }, "Escolha quem atende")].concat(S.team.map(function (p) { return h("option", { value: p.id }, p.name + (p.id === S.me.id ? " (você)" : "")); })));
+      who.value = c.consultor_id || "";
+    }
+    var err = h("div", { class: "form-alert error", role: "alert", hidden: true });
+    var save = h("button", { class: "btn btn-primary btn-block", type: "button" }, isNew ? "Cadastrar lead" : "Salvar dados");
+    function field(label, el, id) { return h("div", { class: "field" }, h("label", { for: id }, label), el); }
+    body.appendChild(h("p", { class: "hint" }, "Telefone: " + C.fmtPhone(c.phone)));
+    body.appendChild(field("Nome do cliente", f.name, "lfName"));
+    body.appendChild(field("E-mail", f.email, "lfEmail"));
+    body.appendChild(field("Categoria", f.cat, "lfCat"));
+    body.appendChild(field("Quando pretende viajar", f.pre, "lfPre"));
+    body.appendChild(field("Como conheceu a Peregrinos", f.como, "lfComo"));
+    if (who) body.appendChild(field("Quem atende", who, "lfWho"));
+    body.appendChild(field(isNew ? "Observação" : "Acrescentar observação", f.obs, "lfObs"));
+    body.appendChild(err); body.appendChild(save);
+    save.addEventListener("click", function () {
+      err.hidden = true;
+      if (C.cleanTemplateParam(f.name.value).length < 2) { err.textContent = LEAD_FORM_ERRORS.nome_invalido; err.hidden = false; return; }
+      if (who && !who.value) { err.textContent = LEAD_FORM_ERRORS.consultor_invalido; err.hidden = false; return; }
+      save.disabled = true;
+      supabase.rpc("wa_salvar_lead", { p_conv: c.id, p_name: f.name.value, p_email: f.email.value, p_category: f.cat.value, p_pretende: f.pre.value, p_como: f.como.value, p_obs: f.obs.value, p_consultor: who ? who.value : null }).then(function (r) {
+        if (r.error) throw fail("lead", r.error);
+        toast(isNew ? "Lead cadastrado no CRM." : "Dados salvos no CRM.");
+        S.leadsStamp = 0; closeSheet({ noFocus: true });
+        return refreshConvs({ silent: true }).catch(function () {}).then(function () { if (S.chat.id === c.id) { renderChatHead(); renderQuickBar(); } });
+      }).catch(function (e) { logErr("salvar lead", e); err.textContent = leadFormError(e); err.hidden = false; save.disabled = false; });
+    });
+  }
   function openAssignSheet(convId) {
     var c = findConv(convId); if (!c) return;
     openSheet({ key: "assign", title: "Atribuir conversa", sub: "Quem vai atender " + C.convTitle(c, convLead(c)) + "?", render: function (body) {
@@ -957,7 +1035,9 @@
     if (lead) { openLeadSheet(lead.id); return; }
     openSheet({ key: "contact", title: C.convTitle(c, null), render: function (body) {
       body.appendChild(h("dl", { class: "kv" }, [["Telefone", C.fmtPhone(c.phone)], ["Nome no WhatsApp", c.contact_name || "—"], ["Primeira mensagem", C.fmtDateTime(c.created_at, now())], ["Situação", "Sem lead e sem consultor"]].map(function (p) { return h("div", null, h("dt", null, p[0]), h("dd", null, p[1])); })));
-      body.appendChild(h("div", { class: "sheet-section" }, h("div", { class: "lock-note" }, ic("lock"), h("span", null, "O lead é criado quando a conversa é atribuída a um consultor. " + (S.caps.assign ? "Use o botão Atribuir." : "Quem distribui é gerente ou ADM.")))));
+      body.appendChild(h("div", { class: "sheet-section" },
+        !c.is_test ? h("button", { class: "btn btn-primary btn-block", type: "button", onclick: function () { openLeadForm(c.id); } }, ic("users"), "Cadastrar lead") : null,
+        h("div", { class: "lock-note" }, ic("lock"), h("span", null, "O lead também é criado quando a conversa é atribuída a um consultor. " + (S.caps.assign ? "Use o botão Atribuir." : "Quem distribui é gerente ou ADM.")))));
     } });
   }
 
