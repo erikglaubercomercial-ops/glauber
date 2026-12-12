@@ -62,6 +62,16 @@ test("OPTIONS responde 204 com CORS só para o site do CRM", async () => {
   assert.equal(r.headers.get("access-control-allow-origin"), "https://crm.peregrinosintercambio.com");
 });
 
+test("CORS também vale para o endereço da Vercel do projeto; origem estranha recebe o do CRM", async () => {
+  const h = createHandler({ env: ENV, fetch: rede(nada).fetch });
+  const com = (o) => h(new Request("https://x.invalid/wa-send", { method: "OPTIONS", headers: { origin: o } }));
+  assert.equal((await com("https://peregrinosintercambio-pi.vercel.app")).headers.get("access-control-allow-origin"), "https://peregrinosintercambio-pi.vercel.app");
+  assert.equal((await com("https://crm.peregrinosintercambio.com")).headers.get("access-control-allow-origin"), "https://crm.peregrinosintercambio.com");
+  assert.equal((await com("https://site-estranho.example")).headers.get("access-control-allow-origin"), "https://crm.peregrinosintercambio.com");
+  const st = await h(new Request("https://x.invalid/wa-send", { method: "POST", headers: { origin: "https://peregrinosintercambio-pi.vercel.app", authorization: "Bearer t", "content-type": "application/json" }, body: JSON.stringify({ action: "status" }) }));
+  assert.equal(st.headers.get("access-control-allow-origin"), "https://peregrinosintercambio-pi.vercel.app");
+});
+
 test("sem login (sem Bearer): 401 e nada é chamado", async () => {
   const net = rede(nada);
   const h = createHandler({ env: ENV, fetch: net.fetch });

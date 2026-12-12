@@ -24,6 +24,9 @@
    Nenhum dado de cliente vai para o log. */
 
 const SITE_ORIGIN = "https://crm.peregrinosintercambio.com";
+/* endereços de onde o app pode chamar esta função: o domínio do CRM e o endereço da Vercel do mesmo projeto
+   (consultor que abre o app por lá também precisa conseguir enviar). Qualquer outro recebe o do CRM e o navegador bloqueia. */
+const ORIGENS = [SITE_ORIGIN, "https://peregrinosintercambio-pi.vercel.app"];
 const CORS = {
   "Access-Control-Allow-Origin": SITE_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
@@ -223,7 +226,15 @@ export function createHandler(deps) {
     return json(200, { ok: true, message_id: mensagem, status: "sent" });
   }
 
+  /* mesma resposta de sempre, só com o Allow-Origin ajustado ao endereço de quem chamou (se estiver na lista) */
   return async function atender(req) {
+    const res = await atenderPedido(req);
+    const origem = req.headers.get("origin") || "";
+    if (ORIGENS.indexOf(origem) >= 0) res.headers.set("Access-Control-Allow-Origin", origem);
+    return res;
+  };
+
+  async function atenderPedido(req) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method !== "POST") return json(405, { ok: false, code: "metodo" });
     if (!/^Bearer\s+\S+/i.test(req.headers.get("authorization") || "")) return json(401, { ok: false, code: "sem_login" });
@@ -277,7 +288,7 @@ export function createHandler(deps) {
     const falha = await chamarMeta(mensagem, { messaging_product: "whatsapp", recipient_type: "individual", to: para, type: "text", text: { preview_url: false, body: texto } });
     if (falha) return falha;
     return json(200, { ok: true, message_id: mensagem, status: "sent" });
-  };
+  }
 }
 
 if (typeof Deno !== "undefined" && typeof Deno.serve === "function") {
