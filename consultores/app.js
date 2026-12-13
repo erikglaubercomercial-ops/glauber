@@ -656,8 +656,9 @@
   function syncMic() {
     var staged = stagedFiles().length > 0, has = !!$("composerInput").value.trim();
     $("micBtn").hidden = S.chat.mode === "note" || staged || has || !!rec;
+    $("sendBtn").hidden = !$("micBtn").hidden; /* um lugar só: microfone com a caixa vazia, enviar com texto */
   }
-  function showRecBar(on) { $("composer").classList.toggle("is-recording", on); $("recBar").hidden = !on; if (!on) syncMic(); }
+  function showRecBar(on) { $("composer").classList.toggle("is-recording", on); $("recBar").hidden = !on; if (on) $("sendBtn").hidden = false; else syncMic(); }
   function stopStream(r) { try { r.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* já parado */ } }
   function startRecording() {
     var c = findConv(S.chat.id); if (!c || rec) return;
@@ -1615,7 +1616,9 @@
     $("chatWho").addEventListener("click", function () { openContactSheet(S.chat.id); });
     $("chatAssign").addEventListener("click", function () { openAssignSheet(S.chat.id); });
     $("quickMore").addEventListener("click", openQuickSheet);
-    $("noteToggle").addEventListener("click", function () { var ta = $("composerInput"); S.drafts[S.chat.id] = S.chat.mode === "reply" ? ta.value : S.drafts[S.chat.id]; var toNote = S.chat.mode === "reply"; setMode(toNote ? "note" : "reply"); ta.value = toNote ? "" : (S.drafts[S.chat.id] || ""); autosize(); ta.focus(); });
+    /* tocar em enviar não tira o foco da caixa: o teclado continua aberto, como no WhatsApp */
+    $("sendBtn").addEventListener("mousedown", function (e) { e.preventDefault(); });
+    $("noteToggle").addEventListener("click", function () { if (rec) return; var ta = $("composerInput"); S.drafts[S.chat.id] = S.chat.mode === "reply" ? ta.value : S.drafts[S.chat.id]; var toNote = S.chat.mode === "reply"; setMode(toNote ? "note" : "reply"); ta.value = toNote ? "" : (S.drafts[S.chat.id] || ""); autosize(); ta.focus(); });
     $("composer").addEventListener("submit", submitComposer);
     $("composerInput").addEventListener("input", autosize);
     wireAttachments();
@@ -1643,17 +1646,30 @@
     $("meMenu").hidden = true;
     dropDeviceOnLogout().then(function () { return signOut(); }).catch(function (e) { logErr("sair", e); }).then(function () { if (S.me) leave(); showLogin(); });
   }
-  /* o teclado do celular encolhe a área visível: a tela acompanha (iOS não faz isso sozinho) */
+  /* o teclado do celular encolhe a área visível: a tela acompanha (iOS não faz isso sozinho).
+     Quem diz se o teclado está aberto é o foco num campo de texto, e não a diferença entre alturas:
+     no iPhone a altura da janela pode encolher junto com a área visível e a diferença some. */
   function syncViewport() {
     var vv = window.visualViewport; if (!vv) return;
-    /* só encolhe a tela quando o teclado está aberto; sem teclado, o iOS (app instalado) devolve uma altura menor que a tela e deixava uma faixa vazia embaixo */
-    var apply = function () {
-      var teclado = (window.innerHeight - vv.height) > 120;
-      if (teclado) document.documentElement.style.setProperty("--vvh", Math.round(vv.height) + "px");
-      else document.documentElement.style.removeProperty("--vvh");
-      if (vv.offsetTop > 0) window.scrollTo(0, 0);
+    var root = document.documentElement;
+    var digitando = function () {
+      var el = document.activeElement;
+      return !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(button|checkbox|radio|file|range|color|submit|reset)$/.test(el.type)));
     };
-    vv.addEventListener("resize", apply); vv.addEventListener("scroll", apply); apply();
+    var apply = function () {
+      var on = digitando();
+      root.classList.toggle("digitando", on);
+      /* sem campo de texto em uso vale a tela inteira: o iOS (app instalado) informa uma altura menor e sobrava uma faixa vazia */
+      if (on) root.style.setProperty("--vvh", Math.round(vv.height) + "px");
+      else root.style.removeProperty("--vvh");
+      if (vv.offsetTop > 0) window.scrollTo(0, 0);
+      var msgs = $("messages"); if (on && msgs && S.chat.stick) msgs.scrollTop = msgs.scrollHeight;
+    };
+    /* o teclado leva um instante para subir ou descer, e o toque num botão não pode mudar a tela antes do clique */
+    var depois = function () { setTimeout(apply, 120); setTimeout(apply, 350); setTimeout(apply, 700); };
+    vv.addEventListener("resize", apply); vv.addEventListener("scroll", apply);
+    document.addEventListener("focusin", depois); document.addEventListener("focusout", depois);
+    apply();
   }
   function registerSW() {
     if (!("serviceWorker" in navigator)) return;

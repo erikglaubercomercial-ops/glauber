@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap">
-<link rel="stylesheet" href="/consultores/app.css?v=8">
+<link rel="stylesheet" href="/consultores/app.css?v=9">
 </head>
 <body class="booting">
 
@@ -177,12 +177,12 @@
         <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Mensagens"></div>
         <button class="jump-bottom" id="jumpBottom" type="button" hidden><svg class="ic"><use href="#i-down"/></svg>Mensagens novas</button>
         <div class="quick-bar">
+          <button class="note-toggle" id="noteToggle" type="button" aria-pressed="false" aria-label="Escrever nota interna (o cliente não vê)" title="Nota interna: o cliente não vê"><svg class="ic"><use href="#i-note"/></svg></button>
           <div class="quick" id="quickBar" role="list" aria-label="Respostas rápidas. Role para o lado para ver mais."></div>
           <button class="quick-more" id="quickMore" type="button" aria-haspopup="dialog" aria-label="Ver todas as respostas rápidas" title="Ver todas as respostas rápidas"><svg class="ic"><use href="#i-dots"/></svg></button>
         </div>
         <div class="attach-tray" id="attachTray" hidden aria-label="Arquivos para enviar"></div>
         <form class="composer" id="composer" novalidate>
-          <button class="note-toggle" id="noteToggle" type="button" aria-pressed="false" aria-label="Escrever nota interna (o cliente não vê)" title="Nota interna: o cliente não vê"><svg class="ic"><use href="#i-note"/></svg></button>
           <button class="attach-btn" id="attachBtn" type="button" aria-label="Anexar arquivo, imagem ou foto" title="Anexar arquivo ou imagem (você também pode colar com Ctrl/Cmd+V ou arrastar para cá)"><svg class="ic"><use href="#i-clip"/></svg></button>
           <input type="file" id="fileInput" multiple hidden tabindex="-1" aria-hidden="true">
           <textarea id="composerInput" rows="1" placeholder="Escreva como Peregrinos…" aria-label="Mensagem para o cliente" maxlength="4000" enterkeyhint="send"></textarea>
@@ -219,6 +219,6 @@
 <script src="/config.js?v=1794442137"></script>
 <script src="/auth.js?v=1794653347"></script>
 <script src="/consultores/core.js?v=10"></script>
-<script src="/consultores/app.js?v=11"></script>
+<script src="/consultores/app.js?v=12"></script>
 </body>
 </html>

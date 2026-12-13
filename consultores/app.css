@@ -435,3 +435,14 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 .quick button.form-chip { padding: 3px 10px; }
 .quick-more { width: 38px; height: 32px; min-height: 32px; }
 .deal-block .hint { margin-bottom: 10px; }
+
+/* ---------- teclado do celular e barra de digitação ---------- */
+.send-btn[hidden] { display: none; }
+.quick-bar .note-toggle { width: 40px; height: 34px; min-height: 34px; border-radius: 999px; }
+/* com o teclado aberto não há barra de gestos embaixo: a caixa encosta no teclado */
+.digitando .composer { padding-bottom: 8px; }
+/* folhas, avisos e telas de entrada também ficam acima do teclado (sem teclado a conta dá zero) */
+.sheet { bottom: calc(100% - var(--vvh, 100%)); }
+.screen { height: var(--vvh, auto); }
+.digitando .toast, .digitando body.chat-open .toast { margin-bottom: calc(100% - var(--vvh, 100%)); }
+@media (min-width: 700px) { .sheet { bottom: calc(22px + 100% - var(--vvh, 100%)); } }
