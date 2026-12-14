@@ -4106,3 +4106,15 @@ html.pv-modal-open { overflow: hidden; }
 .proposal-signed-body p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
 .proposal-signed-body label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
 .proposal-signed-body input { font-family: inherit; font-size: 13px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--content-bg); color: var(--text); }
+
+/* ===== TABELAS LARGAS (tabelas-rolagem.js): rolagem lateral sempre visível, inclusive no Mac ===== */
+.tabela-larga { overflow-x: auto; max-width: 100%; min-width: 0; overscroll-behavior-x: contain; }
+.barra-lateral { position: fixed; bottom: 0; height: 15px; overflow-x: scroll; overflow-y: hidden; overscroll-behavior-x: contain; background: var(--surface); border-top: 1px solid var(--border); z-index: 30; }
+.barra-lateral[hidden] { display: none; }
+.barra-lateral > div { height: 1px; }
+/* estilizar a barra tira o modo "some sozinha" do macOS */
+.tabela-larga::-webkit-scrollbar, .table-scroll::-webkit-scrollbar, .mc-scroll::-webkit-scrollbar, .barra-lateral::-webkit-scrollbar { width: 12px; height: 12px; }
+.tabela-larga::-webkit-scrollbar-track, .table-scroll::-webkit-scrollbar-track, .mc-scroll::-webkit-scrollbar-track, .barra-lateral::-webkit-scrollbar-track { background: var(--content-bg); }
+.tabela-larga::-webkit-scrollbar-thumb, .table-scroll::-webkit-scrollbar-thumb, .mc-scroll::-webkit-scrollbar-thumb, .barra-lateral::-webkit-scrollbar-thumb { background: #a9b4c9; border: 2px solid var(--content-bg); border-radius: 8px; }
+.tabela-larga::-webkit-scrollbar-thumb:hover, .table-scroll::-webkit-scrollbar-thumb:hover, .mc-scroll::-webkit-scrollbar-thumb:hover, .barra-lateral::-webkit-scrollbar-thumb:hover { background: #7d8aa5; }
+@media print { .barra-lateral { display: none; } }
