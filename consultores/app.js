@@ -1866,10 +1866,36 @@
     document.addEventListener("focusin", depois); document.addEventListener("focusout", depois);
     apply();
   }
+  /* app aberto há dias (o iPhone mantém o app vivo em segundo plano) não recebe as correções sozinho:
+     ao voltar para o app, e de tempos em tempos, compara os arquivos de hoje com os carregados; se mudaram, recarrega quando for seguro */
+  function assetKey(list) { return list.filter(function (u) { return /^\/consultores\/[^?#]+\.(js|css)\?v=/.test(u); }).sort().join("|"); }
+  function seguroRecarregar() {
+    var enviando = Object.keys(S.sending || {}).some(function (k) { return S.sending[k]; });
+    var anexos = Object.keys(S.files || {}).some(function (k) { return (S.files[k] || []).length; });
+    var rascunho = !!($("composerInput") && $("composerInput").value.trim());
+    return !rec && !enviando && !anexos && !rascunho;
+  }
+  function watchUpdates() {
+    var carregados = assetKey(Array.prototype.map.call(document.querySelectorAll("script[src], link[rel=stylesheet][href]"), function (el) { return (el.getAttribute("src") || el.getAttribute("href") || "").replace(/^https?:\/\/[^/]+/, ""); }));
+    var avisou = false, checando = false;
+    function checar() {
+      if (checando || document.visibilityState !== "visible") return;
+      checando = true;
+      fetch("/consultores/", { cache: "no-store", credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (html) {
+        var urls = []; html.replace(/(?:src|href)="(\/consultores\/[^"#]+)"/g, function (_, u) { urls.push(u); return _; });
+        var novos = assetKey(urls);
+        if (!novos || novos === carregados) return;
+        if (seguroRecarregar()) { location.reload(); return; }
+        if (!avisou) { avisou = true; toast("Há uma versão nova do app. Termine o que está fazendo e feche e abra o app de novo.", { ms: 9000 }); }
+      }).catch(function () { /* sem internet: tenta na próxima */ }).then(function () { checando = false; });
+    }
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") setTimeout(checar, 400); });
+    setInterval(checar, 5 * 60 * 1000);
+  }
   function registerSW() {
     if (!("serviceWorker" in navigator)) return;
     window.addEventListener("load", function () { navigator.serviceWorker.register("/consultores/sw.js", { scope: "/consultores/" }).catch(function (e) { logErr("service worker", e); }); });
   }
 
-  syncViewport(); registerSW(); wireStatic(); boot();
+  syncViewport(); registerSW(); watchUpdates(); wireStatic(); boot();
 })();
