@@ -58,6 +58,6 @@ Deno.serve(async (req) => {
       try { await baixarMidia(admin, m, data.conversation_id); } catch (e) { console.error("baixarMidia", (e as Error).message); }
     }
   }
-  for (const s of statuses) await admin.rpc("wa_ingest_status", { p_wa_message_id: s.id, p_status: s.status });
+  for (const s of statuses) await admin.rpc("wa_ingest_status", { p_wa_message_id: s.id, p_status: s.status, p_erro: s.erro || null }); /* p_erro: por que a Meta recusou o envio (só quando falhou) */
   return text("ok");
 });

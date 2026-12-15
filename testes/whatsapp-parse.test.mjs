@@ -41,3 +41,16 @@ test("caminho no Storage: pasta da conversa, /in/, nome limpo (sem acento nem ba
   assert.equal(mediaPath(conv, "w1", "", "application/x-qualquer", "document"), `${conv}/in/w1-document.bin`);
   assert.ok(!mediaPath(conv, "w1", "../../etc/passwd", "text/plain", "document").includes(".."));
 });
+
+test("atualização de entrega que falhou traz o motivo da Meta; entrega normal vem sem motivo", async () => {
+  const { statusError } = await import(pathToFileURL(path.join(aqui, "..", "supabase", "functions", "whatsapp-webhook", "parse.js")).href);
+  const v = (statuses) => ({ entry: [{ changes: [{ value: { metadata: { phone_number_id: "1" }, statuses } }] }] });
+  const { statuses } = parseWebhook(v([
+    { id: "wamid.F", status: "failed", errors: [{ code: 131053, title: "Media upload error", error_data: { details: "Unsupported audio codec" } }] },
+    { id: "wamid.D", status: "delivered" },
+  ]));
+  assert.deepEqual(statuses.map((s) => [s.id, s.status, s.erro]), [["wamid.F", "failed", "131053 Media upload error - Unsupported audio codec"], ["wamid.D", "delivered", ""]]);
+  assert.equal(statusError({ errors: [{ code: 131026, message: "Undeliverable" }] }), "131026 Undeliverable");
+  assert.equal(statusError({ errors: [{ code: 1, title: "x".repeat(300) }] }).length, 120);
+  assert.equal(statusError({}), "");
+});

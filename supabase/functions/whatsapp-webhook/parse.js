@@ -30,7 +30,15 @@ export function mediaPath(conversationId, waMessageId, filename, mime, type) {
   return `${conversationId}/in/${id}-${nome}`;
 }
 
-/* → { messages: [{phone,name,wa_message_id,type,body,ts}], statuses: [{id,status}] } */
+/* motivo da falha que a Meta informa numa atualização de entrega: "131053 Media upload error - detalhe" (vazio se não houver) */
+export function statusError(s) {
+  const e = s && Array.isArray(s.errors) ? s.errors[0] : null;
+  if (!e) return "";
+  const det = e.error_data && e.error_data.details ? ` - ${e.error_data.details}` : "";
+  return `${e.code != null ? e.code : ""} ${e.title || e.message || ""}${det}`.trim().replace(/\s+/g, " ").slice(0, 120);
+}
+
+/* → { messages: [{phone,name,wa_message_id,type,body,ts}], statuses: [{id,status,erro}] } */
 export function parseWebhook(payload, expectedPhoneNumberId = "") {
   const messages = [], statuses = [];
   for (const entry of (payload && payload.entry) || []) {
@@ -60,7 +68,7 @@ export function parseWebhook(payload, expectedPhoneNumberId = "") {
         }
         messages.push(msg);
       }
-      for (const s of v.statuses || []) if (s.id && s.status) statuses.push({ id: String(s.id), status: String(s.status) });
+      for (const s of v.statuses || []) if (s.id && s.status) statuses.push({ id: String(s.id), status: String(s.status), erro: statusError(s) });
     }
   }
   return { messages, statuses };

@@ -445,7 +445,7 @@
       box = h("button", { type: "button", class: "media-img", "aria-label": "Abrir imagem", onclick: function () { openViewer(mp, cap); } },
         h("img", { alt: cap || "Imagem", "data-mp": mp, decoding: "async" }));
     } else if (kind === "video") box = h("video", { controls: true, preload: "metadata", playsinline: true, "data-mp": mp });
-    else if (kind === "audio") box = h("audio", { controls: true, preload: "none", "data-mp": mp });
+    else if (kind === "audio") box = audioPlayer(mp);
     else box = h("a", { class: "media-doc", target: "_blank", rel: "noopener", "data-mp": mp, "data-href": "1", download: m.media_name || "arquivo" },
       ic("file"), h("span", null, h("span", { class: "md-name" }, m.media_name || "Documento"), h("small", null, C.fmtSize(m.media_size))));
     return h("div", { class: "media media-" + kind }, box, cap ? h("div", { class: "media-cap" }, cap) : null);
@@ -460,6 +460,7 @@
   }
   function applyMediaUrl(el) {
     var c = S.mediaUrls[el.getAttribute("data-mp")]; if (!c) return false;
+    if (el.classList.contains("wa-audio")) { audioSetSrc(el.getAttribute("data-mp"), c.url); return true; }
     if (el.getAttribute("data-href")) el.setAttribute("href", c.url);
     else if (el.getAttribute("src") !== c.url) el.setAttribute("src", c.url);
     if (el.tagName === "IMG" && !el._hooked) {
@@ -490,6 +491,110 @@
     }).catch(function (e) { logErr("abrir imagem", e); toast("Não consegui abrir a imagem.", { error: true }); });
   }
   function closeViewer() { $("imgViewer").hidden = true; $("imgViewerImg").removeAttribute("src"); }
+
+  /* ---------------- player de áudio (visual do WhatsApp) ----------------
+     O <audio> de verdade fica guardado em audioPool (fora da tela): a conversa é redesenhada a cada mensagem nova,
+     mas o áudio que está tocando continua tocando; o desenho só se religa a ele. */
+  var audioPool = {}, audioNow = null, AUDIO_SPEEDS = [1, 1.5, 2], WAVE_BARS = 36, fallbackFila = Promise.resolve();
+  function fmtDur(sec) { sec = isFinite(sec) && sec > 0 ? Math.round(sec) : 0; return Math.floor(sec / 60) + ":" + (sec % 60 < 10 ? "0" : "") + (sec % 60); }
+  /* barras da "onda": sempre as mesmas para o mesmo áudio (desenho só decorativo, parecido com a voz) */
+  function waveHeights(seed, n) {
+    var a = 1779033703, i, out = [];
+    for (i = 0; i < seed.length; i++) { a = Math.imul(a ^ seed.charCodeAt(i), 3432918353); a = (a << 13) | (a >>> 19); }
+    var rnd = function () { a = Math.imul(a ^ (a >>> 16), 2246822507); a = Math.imul(a ^ (a >>> 13), 3266489909); a ^= a >>> 16; return (a >>> 0) / 4294967296; };
+    var prev = 0.5;
+    for (i = 0; i < n; i++) { prev = 0.55 * prev + 0.45 * rnd(); out.push(0.18 + 0.82 * Math.pow(Math.min(1, prev * 1.5), 1.2)); }
+    return out;
+  }
+  function audioEntry(mp) {
+    var e = audioPool[mp]; if (e) return e;
+    var el = new Audio(); el.preload = "metadata";
+    e = audioPool[mp] = { mp: mp, el: el, ui: null, dur: NaN, speed: 1, url: "", erros: 0, falhou: false };
+    var sync = function () { if (e.ui) e.ui.sync(); };
+    var duracao = function () {
+      var d = el.duration;
+      if (d === Infinity && !e.hack) { e.hack = true; try { el.currentTime = 1e7; } catch (x) { /* sem busca */ } return; }   /* OGG/MP4 sem duração no cabeçalho: ir ao fim faz o navegador descobrir */
+      if (isFinite(d) && d > 0) { e.dur = d; if (e.hack && el.currentTime > 1) { e.hack = false; try { el.currentTime = 0; } catch (x) { /* ok */ } } }
+      sync();
+    };
+    el.addEventListener("loadedmetadata", duracao); el.addEventListener("durationchange", duracao);
+    el.addEventListener("timeupdate", function () { if (e.hack) { duracao(); return; } sync(); });
+    el.addEventListener("play", sync); el.addEventListener("pause", sync);
+    el.addEventListener("ended", function () { try { el.currentTime = 0; } catch (x) { /* ok */ } if (audioNow === e) audioNow = null; sync(); });
+    el.addEventListener("error", function () { audioErro(e); });
+    return e;
+  }
+  /* erro ao carregar: 1º tenta um link novo (o antigo pode ter vencido); 2º converte para WAV no aparelho (ex.: Safari não toca OGG/Opus) */
+  function audioErro(e) {
+    e.erros++;
+    if (e.convertido) { e.falhou = true; if (e.ui) e.ui.sync(); return; }
+    if (e.erros === 1) {
+      delete S.mediaUrls[e.mp];
+      signedUrls([e.mp]).then(function () { var c = S.mediaUrls[e.mp]; if (c && c.url !== e.url) { e.url = c.url; e.el.src = c.url; } else audioErro(e); }).catch(function () { audioErro(e); });
+      return;
+    }
+    if (!window.Audios || !e.url) { e.falhou = true; if (e.ui) e.ui.sync(); return; }
+    fallbackFila = fallbackFila.then(function () {
+      return window.Audios.tocavel(e.url).then(function (t) { e.convertido = true; e.dur = t.duracao; e.el.src = t.url; }, function (x) { logErr("tocar áudio", x); e.falhou = true; });
+    }).then(function () { if (e.ui) e.ui.sync(); });
+  }
+  function audioSetSrc(mp, url) {
+    var e = audioEntry(mp);
+    if (e.url || e.convertido) return;       /* já tem endereço: não troca no meio do caminho */
+    e.url = url; e.el.src = url;
+  }
+  function audioToggle(e) {
+    if (e.falhou) return;
+    if (!e.el.src) { toast("O áudio ainda está carregando. Toque de novo em um instante.", { ms: 2500 }); return; }
+    if (!e.el.paused) { e.el.pause(); return; }
+    if (audioNow && audioNow !== e) audioNow.el.pause();
+    audioNow = e; e.el.playbackRate = e.speed;
+    var p = e.el.play();
+    if (p && p.catch) p.catch(function (err) { if (err && err.name !== "AbortError") logErr("tocar áudio", err); });
+  }
+  function audioPlayer(mp) {
+    var e = audioEntry(mp), bars = [], heights = waveHeights(mp, WAVE_BARS);
+    var play = h("button", { type: "button", class: "wa-play", "aria-label": "Tocar áudio" }, ic("play"));
+    var wave = h("div", { class: "wa-wave", role: "slider", tabindex: "0", "aria-label": "Posição do áudio", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" });
+    heights.forEach(function (v) { var b = h("span", { class: "wa-bar" }); b.style.height = Math.round(v * 100) + "%"; bars.push(b); wave.appendChild(b); });
+    var dot = h("span", { class: "wa-dot" }); wave.appendChild(dot);
+    var time = h("span", { class: "wa-time" }, fmtDur(e.dur));
+    var speed = h("button", { type: "button", class: "wa-speed", hidden: true, "aria-label": "Velocidade da reprodução" }, "1×");
+    var root = h("div", { class: "wa-audio", "data-mp": mp }, play, wave, h("div", { class: "wa-foot" }, time, speed));
+    var ui = e.ui = {
+      sync: function () {
+        var el = e.el, dur = isFinite(e.dur) && e.dur > 0 ? e.dur : (isFinite(el.duration) ? el.duration : 0), cur = el.currentTime || 0, tocando = !el.paused && !el.ended;
+        var p = dur ? Math.min(1, cur / dur) : 0, ate = Math.round(p * bars.length);
+        bars.forEach(function (b, i) { b.classList.toggle("on", i < ate); });
+        dot.style.left = (p * 100) + "%";
+        wave.setAttribute("aria-valuenow", String(Math.round(p * 100)));
+        root.classList.toggle("is-playing", tocando); root.classList.toggle("is-failed", !!e.falhou);
+        play.firstChild.firstChild.setAttribute("href", tocando ? "#i-pause" : "#i-play");
+        play.setAttribute("aria-label", tocando ? "Pausar áudio" : "Tocar áudio");
+        time.textContent = e.falhou ? "Não foi possível tocar" : fmtDur(tocando || cur > 0.3 ? cur : dur);
+        speed.hidden = !(tocando || cur > 0.3); speed.textContent = String(e.speed).replace(".", ",") + "×";
+      }
+    };
+    play.addEventListener("click", function () { audioToggle(e); });
+    speed.addEventListener("click", function () { e.speed = AUDIO_SPEEDS[(AUDIO_SPEEDS.indexOf(e.speed) + 1) % AUDIO_SPEEDS.length]; e.el.playbackRate = e.speed; ui.sync(); });
+    var seekTo = function (clientX) {
+      var dur = isFinite(e.dur) && e.dur > 0 ? e.dur : e.el.duration; if (!isFinite(dur) || !dur) return;
+      var r = wave.getBoundingClientRect(), p = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      try { e.el.currentTime = p * dur; } catch (x) { /* ainda sem dados */ } ui.sync();
+    };
+    var arrastando = false;
+    wave.addEventListener("pointerdown", function (ev) { arrastando = true; try { wave.setPointerCapture(ev.pointerId); } catch (x) { /* ok */ } seekTo(ev.clientX); });
+    wave.addEventListener("pointermove", function (ev) { if (arrastando) seekTo(ev.clientX); });
+    wave.addEventListener("pointerup", function () { arrastando = false; }); wave.addEventListener("pointercancel", function () { arrastando = false; });
+    wave.addEventListener("keydown", function (ev) {
+      var dur = isFinite(e.dur) && e.dur > 0 ? e.dur : e.el.duration; if (!isFinite(dur) || !dur) return;
+      if (ev.key === "ArrowRight") { e.el.currentTime = Math.min(dur, e.el.currentTime + 5); ev.preventDefault(); }
+      else if (ev.key === "ArrowLeft") { e.el.currentTime = Math.max(0, e.el.currentTime - 5); ev.preventDefault(); }
+      else if (ev.key === " " || ev.key === "Enter") { audioToggle(e); ev.preventDefault(); }
+    });
+    ui.sync();
+    return root;
+  }
 
   /* ---------------- anexos: escolher, colar, arrastar e enviar ---------------- */
   var MAX_STAGED = 10, stagedSeq = 0;
@@ -781,9 +886,18 @@
     if (!c) return;
     var blob = new Blob(r.chunks, { type: r.type.mime.split(";")[0] });
     if (blob.size < 800 || ms < 600) { toast(C.erroEnvio("audio_vazio"), { error: true, ms: 6000 }); return; }
-    var name = C.audioName(r.type.ext), file = new File([blob], name, { type: blob.type }), cls = C.classifyFile(name, blob.type, blob.size);
-    if (!cls.ok) { toast(C.erroEnvio(cls.code), { error: true, ms: 6000 }); return; }
-    enviarAnexos(c, "", [{ id: ++stagedSeq, file: file, kind: "audio", mime: cls.mime, name: name, size: blob.size, url: "" }]);
+    /* a Meta recusa o MP4 que o iPhone grava: refaz o áudio em OGG/Opus (ou MP3) antes de enviar; se não der, vai o original */
+    toast("Preparando o áudio…", { ms: 20000 });
+    var original = { blob: blob, ext: r.type.ext };
+    (window.Audios ? window.Audios.preparar(blob).then(function (p) { return { blob: p.blob, ext: p.ext }; }) : Promise.reject(new Error("sem_conversor")))
+      .catch(function (e) { logErr("converter áudio", e); return original; })
+      .then(function (p) {
+        hideToast();
+        var c2 = findConv(r.convId); if (!c2) return;
+        var name = C.audioName(p.ext), file = new File([p.blob], name, { type: p.blob.type }), cls = C.classifyFile(name, p.blob.type, p.blob.size);
+        if (!cls.ok) { toast(C.erroEnvio(cls.code), { error: true, ms: 6000 }); return; }
+        enviarAnexos(c2, "", [{ id: ++stagedSeq, file: file, kind: "audio", mime: cls.mime, name: name, size: p.blob.size, url: "" }]);
+      });
   }
   function autosize() { var ta = $("composerInput"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 128) + "px"; syncMic(); }
   function submitComposer(e) {

@@ -469,3 +469,18 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 .emoji-grid button { height: 42px; min-height: 42px; border: 0; background: transparent; border-radius: 8px; font-size: 27px; line-height: 1; padding: 0; display: grid; place-items: center; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .emoji-grid button:active { background: var(--surface2); }
 .emoji-empty { grid-column: 1 / -1; padding: 24px 12px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* ---------- player de áudio, no jeito do WhatsApp ---------- */
+.wa-audio { --wa-accent: var(--azul); display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 8px; align-items: center; width: min(252px, 68vw); min-width: 208px; padding: 2px 0 0; white-space: normal; }
+.wa-play { width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; }
+.wa-play .ic { width: 28px; height: 28px; fill: currentColor; stroke: none; }
+.wa-wave { position: relative; height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 2px; cursor: pointer; touch-action: pan-y; border-radius: 6px; }
+.wa-wave:focus-visible { outline: 2px solid var(--wa-accent); outline-offset: 2px; }
+.wa-bar { flex: 1 1 0; min-width: 2px; max-width: 4px; border-radius: 2px; background: color-mix(in srgb, currentColor 36%, transparent); }
+.wa-bar.on { background: var(--wa-accent); }
+.wa-dot { position: absolute; top: 50%; left: 0; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--wa-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bubble-in) 60%, transparent); pointer-events: none; }
+.wa-foot { grid-column: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; margin-top: -1px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.wa-speed { min-height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; font-size: 11.5px; font-weight: 700; }
+.wa-speed[hidden] { display: none; }
+.wa-audio.is-failed { opacity: .7; }
+.wa-audio.is-failed .wa-play { cursor: not-allowed; }
