@@ -446,3 +446,26 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 .screen { height: var(--vvh, auto); }
 .digitando .toast, .digitando body.chat-open .toast { margin-bottom: calc(100% - var(--vvh, 100%)); }
 @media (min-width: 700px) { .sheet { bottom: calc(22px + 100% - var(--vvh, 100%)); } }
+
+/* ---------- emojis (botão dentro da caixa de texto + painel como no WhatsApp) ---------- */
+.composer .field { flex: 1; min-width: 0; position: relative; display: flex; }
+.composer .field textarea { padding-right: 38px; }
+.composer .field textarea::placeholder { font-size: 15px; }
+.emoji-btn { position: absolute; right: 3px; bottom: 3px; width: 38px; height: 40px; min-height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; padding: 0; }
+.emoji-btn[aria-expanded="true"] { color: var(--azul); }
+.composer.is-note .emoji-btn { color: var(--laranja); }
+.emoji-panel { flex: none; display: flex; flex-direction: column; height: min(300px, 42vh); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: var(--sab); }
+.emoji-panel[hidden] { display: none; }
+.chat.emoji-open .composer { padding-bottom: 8px; }
+.emoji-tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.emoji-cats { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.emoji-cats::-webkit-scrollbar { display: none; }
+.emoji-tabs button { flex: none; width: 40px; height: 36px; min-height: 36px; border: 0; border-radius: 10px; background: transparent; font-size: 21px; line-height: 1; padding: 0; display: grid; place-items: center; opacity: .55; }
+.emoji-tabs button[aria-pressed="true"] { background: var(--surface2); opacity: 1; }
+.emoji-tabs .emoji-del { opacity: 1; font-size: 0; color: var(--muted); border-left: 1px solid var(--line); border-radius: 0 10px 10px 0; }
+.emoji-tabs .emoji-del .ic { width: 22px; height: 22px; }
+.emoji-title { flex: none; padding: 6px 12px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.emoji-grid { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); align-content: start; padding: 2px 6px 8px; }
+.emoji-grid button { height: 42px; min-height: 42px; border: 0; background: transparent; border-radius: 8px; font-size: 27px; line-height: 1; padding: 0; display: grid; place-items: center; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.emoji-grid button:active { background: var(--surface2); }
+.emoji-empty { grid-column: 1 / -1; padding: 24px 12px; text-align: center; color: var(--muted); font-size: 14px; }

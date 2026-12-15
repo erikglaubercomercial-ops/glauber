@@ -403,7 +403,7 @@
   }
   function openChat(id) {
     var c = findConv(id); if (!c) return Promise.resolve();
-    saveDraft(); cancelRecording();
+    saveDraft(); cancelRecording(); closeEmoji(false);
     var narrow = isNarrow(), wasOpen = !!S.chat.id;
     S.chat = { id: id, token: S.chat.token + 1, msgs: [], sig: "", loaded: false, error: false, mode: "reply", stick: true, newBelow: false };
     $("chat").hidden = false; $("detailEmpty").hidden = true; document.body.classList.add("chat-open");
@@ -422,7 +422,7 @@
     doCloseChat();
   }
   function doCloseChat() {
-    saveDraft(); cancelRecording(); S.chat.id = null; S.chat.token++;
+    saveDraft(); cancelRecording(); closeEmoji(false); S.chat.id = null; S.chat.token++;
     $("chat").hidden = true; $("detailEmpty").hidden = false; document.body.classList.remove("chat-open");
     renderConvList();
   }
@@ -647,6 +647,86 @@
     $("imgViewer").addEventListener("click", function (e) { if (e.target === this) closeViewer(); });
   }
 
+  /* ---------------- emojis: painel como o do WhatsApp (os desenhos são os do aparelho) ---------------- */
+  var EMO_KEY = "consultores-emojis-recentes", emo = { cat: "rostos", open: false, recent: null, built: false };
+  function emoRecents() {
+    if (!emo.recent) {
+      try { var l = JSON.parse(localStorage.getItem(EMO_KEY) || "[]"); emo.recent = Array.isArray(l) ? l.filter(function (x) { return typeof x === "string"; }).slice(0, Emojis.MAX_RECENTES) : []; } catch (e) { emo.recent = []; }
+    }
+    return emo.recent;
+  }
+  function emoUsou(em) { emo.recent = Emojis.pushRecente(emoRecents(), em); try { localStorage.setItem(EMO_KEY, JSON.stringify(emo.recent)); } catch (e) { /* sem armazenamento */ } }
+  function emoCategoria(id) { var l = Emojis.CATEGORIAS; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return l[1]; }
+  function renderEmojiTabs() {
+    var tabs = clear($("emojiTabs")), cats = h("div", { class: "emoji-cats" });
+    Emojis.CATEGORIAS.forEach(function (c) {
+      cats.appendChild(h("button", { type: "button", "data-cat": c.id, "aria-label": c.rotulo, title: c.rotulo, "aria-pressed": c.id === emo.cat ? "true" : "false" }, c.icone));
+    });
+    tabs.appendChild(cats);
+    tabs.appendChild(h("button", { type: "button", class: "emoji-del", id: "emojiDel", "aria-label": "Apagar", title: "Apagar" }, ic("bksp")));
+  }
+  function renderEmojiGrid() {
+    var cat = emoCategoria(emo.cat), itens = cat.id === "recentes" ? emoRecents() : cat.itens, grid = clear($("emojiGrid"));
+    $("emojiTitle").textContent = cat.rotulo; grid.scrollTop = 0;
+    Array.prototype.forEach.call($("emojiTabs").querySelectorAll("[data-cat]"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cat") === cat.id ? "true" : "false"); });
+    if (!itens.length) { grid.appendChild(h("div", { class: "emoji-empty" }, "Os emojis que você usar aparecem aqui.")); return; }
+    var frag = document.createDocumentFragment();
+    itens.forEach(function (em) { frag.appendChild(h("button", { type: "button", "data-e": em, "aria-label": em }, em)); });
+    grid.appendChild(frag);
+  }
+  function emoSetOpen(on) {
+    emo.open = on;
+    $("emojiPanel").hidden = !on; $("chat").classList.toggle("emoji-open", on);
+    var b = $("emojiBtn"); b.setAttribute("aria-expanded", on ? "true" : "false");
+    b.setAttribute("aria-label", on ? "Voltar ao teclado" : "Abrir emojis"); b.title = on ? "Voltar ao teclado" : "Emojis";
+    b.querySelector("use").setAttribute("href", on ? "#i-kbd" : "#i-smile");
+  }
+  function openEmoji() {
+    if (rec) return;
+    var ta = $("composerInput");
+    if (!emo.built) { emo.built = true; renderEmojiTabs(); }
+    emo.cat = emoRecents().length ? "recentes" : (emo.cat === "recentes" ? "rostos" : emo.cat); /* abre nos mais usados; sem histórico, nos rostos */
+    renderEmojiGrid();
+    ta.blur(); /* no celular o teclado desce e o painel ocupa o lugar dele */
+    emoSetOpen(true);
+    if (S.chat.stick) requestAnimationFrame(function () { var m = $("messages"); m.scrollTop = m.scrollHeight; });
+  }
+  function closeEmoji(refocus) {
+    if (!emo.open) return;
+    emoSetOpen(false);
+    if (refocus) $("composerInput").focus();
+  }
+  function emoInserir(em) {
+    var ta = $("composerInput"), r = Emojis.inserir(ta.value, ta.selectionStart, ta.selectionEnd, em, ta.maxLength > 0 ? ta.maxLength : 0);
+    if (!r) { toast("A mensagem chegou ao limite de caracteres.", { ms: 3000 }); return; }
+    ta.value = r.texto; ta.setSelectionRange(r.pos, r.pos);
+    if (r.pos >= r.texto.length) ta.scrollTop = ta.scrollHeight;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    emoUsou(em);
+    if (!window.matchMedia("(pointer: coarse)").matches) ta.focus({ preventScroll: true }); /* no computador segue digitando; no celular o teclado não volta sozinho */
+  }
+  function emoApagar() {
+    var ta = $("composerInput"), a = ta.selectionStart, z = ta.selectionEnd, r;
+    if (z > a) r = { texto: ta.value.slice(0, a) + ta.value.slice(z), pos: a }; else r = Emojis.apagarAntes(ta.value, a);
+    ta.value = r.texto; ta.setSelectionRange(r.pos, r.pos);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function wireEmojis() {
+    $("emojiBtn").addEventListener("click", function () { if (emo.open) closeEmoji(true); else openEmoji(); });
+    /* tocar na caixa de texto traz o teclado de volta e fecha o painel */
+    $("composerInput").addEventListener("pointerdown", function () { closeEmoji(false); });
+    /* no computador, clicar no painel não tira o cursor da caixa */
+    $("emojiPanel").addEventListener("mousedown", function (e) { if (e.target.closest && e.target.closest("button")) e.preventDefault(); });
+    $("emojiTabs").addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("button"); if (!t) return;
+      if (t.id === "emojiDel") { emoApagar(); return; }
+      emo.cat = t.getAttribute("data-cat"); renderEmojiGrid();
+    });
+    $("emojiGrid").addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("button[data-e]"); if (t) emoInserir(t.getAttribute("data-e"));
+    });
+  }
+
   /* ---------------- gravar mensagem de voz ---------------- */
   var rec = null, REC_MAX_MS = 5 * 60 * 1000;
   function recorderSupport() {
@@ -662,6 +742,7 @@
   function stopStream(r) { try { r.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* já parado */ } }
   function startRecording() {
     var c = findConv(S.chat.id); if (!c || rec) return;
+    closeEmoji(false);
     if (S.chat.mode === "note") { toast("Áudio só vai nas mensagens para o cliente. Volte para a mensagem.", { ms: 4500 }); return; }
     var bloqueio = replyBlock(c); if (bloqueio) { toast(C.erroEnvio(bloqueio), { ms: 6000 }); return; }
     var type = recorderSupport();
@@ -1534,7 +1615,7 @@
   function leave() {
     stopPolling(); closeSheetNow(); document.body.classList.remove("chat-open");
     ["convBody", "leadBody", "fuBody", "equipeBody", "messages", "quickBar"].forEach(function (id) { clear($(id)); });
-    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast(); clearAllStaged(); closeViewer(); cancelRecording();
+    $("composerInput").value = ""; $("meMenu").hidden = true; hideToast(); clearAllStaged(); closeViewer(); cancelRecording(); closeEmoji(false);
     try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) { /* sem suporte */ }
     document.title = "Peregrinos · Consultores"; S = freshState();
   }
@@ -1621,7 +1702,7 @@
     $("noteToggle").addEventListener("click", function () { if (rec) return; var ta = $("composerInput"); S.drafts[S.chat.id] = S.chat.mode === "reply" ? ta.value : S.drafts[S.chat.id]; var toNote = S.chat.mode === "reply"; setMode(toNote ? "note" : "reply"); ta.value = toNote ? "" : (S.drafts[S.chat.id] || ""); autosize(); ta.focus(); });
     $("composer").addEventListener("submit", submitComposer);
     $("composerInput").addEventListener("input", autosize);
-    wireAttachments();
+    wireAttachments(); wireEmojis();
     $("jumpBottom").addEventListener("click", function () { var m = $("messages"); m.scrollTop = m.scrollHeight; S.chat.newBelow = false; S.chat.stick = true; this.hidden = true; });
     $("messages").addEventListener("scroll", function () {
       var m = this, near = m.scrollHeight - m.scrollTop - m.clientHeight < 90; S.chat.stick = near; if (near) { S.chat.newBelow = false; $("jumpBottom").hidden = true; }
@@ -1629,7 +1710,7 @@
     $("sheetClose").addEventListener("click", function () { closeSheet(); });
     $("sheetBackdrop").addEventListener("click", function () { closeSheet(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { if (rec) cancelRecording(); else if (!$("imgViewer").hidden) closeViewer(); else if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
+      if (e.key === "Escape") { if (emo.open) closeEmoji(true); else if (rec) cancelRecording(); else if (!$("imgViewer").hidden) closeViewer(); else if (sheetState.open) closeSheet(); else if (!$("meMenu").hidden) $("meMenu").hidden = true; else if (S.chat.id && !isNarrow()) closeChat(); }
       trapTab(e);
     });
     window.addEventListener("popstate", function (e) {
