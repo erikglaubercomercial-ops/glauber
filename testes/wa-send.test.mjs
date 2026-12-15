@@ -415,6 +415,23 @@ test("anexo documento leva filename; áudio nunca leva legenda", async () => {
   assert.equal(m.type, "audio"); assert.equal("caption" in m.audio, false); assert.equal("filename" in m.audio, false);
 });
 
+test("áudio OGG/Opus vai como nota de voz (voice: true); MP3 e outros seguem como áudio comum", async () => {
+  async function envia(mime) {
+    const net = rede(roteiroMidia({ media_type: "audio", media_mime: mime, caption: "" }));
+    const h = createHandler({ env: ENV, fetch: net.fetch });
+    const r = await h(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "som" }));
+    assert.equal(r.status, 200);
+    return corpoDe(net.chamadas.find(c => c.url.includes("graph.facebook.com")));
+  }
+  assert.equal((await envia("audio/ogg")).audio.voice, true);
+  assert.equal((await envia("audio/ogg; codecs=opus")).audio.voice, true);
+  assert.equal("voice" in (await envia("audio/mpeg")).audio, false);
+  assert.equal("voice" in (await envia("audio/mp4")).audio, false);
+  const img = rede(roteiroMidia({ media_mime: "image/jpeg" }));
+  await createHandler({ env: ENV, fetch: img.fetch })(pedido({ action: "media", conversation_id: CONV, media_path: CAMINHO, name: "foto.jpg" }));
+  assert.equal("voice" in corpoDe(img.chamadas.find(c => c.url.includes("graph.facebook.com"))).image, false);
+});
+
 test("anexo: caminho de outra conversa, com .. ou fora de /out/ é recusado sem tocar a rede", async () => {
   const net = rede(nada);
   const h = createHandler({ env: ENV, fetch: net.fetch });

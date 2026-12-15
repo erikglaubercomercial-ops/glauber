@@ -219,6 +219,9 @@ export function createHandler(deps) {
     const corpo = { link: url };
     if (tipo !== "audio" && linha.caption) corpo.caption = String(linha.caption);
     if (tipo === "document") corpo.filename = String(linha.media_name || "arquivo");
+    /* OGG/Opus (o que o app grava) chega como nota de voz: balão com onda, foto e microfone; sem isso a Meta entrega como arquivo de áudio.
+       Outros formatos (MP3 de reserva) seguem como áudio comum: a Meta ignora a marca neles, mas não a enviamos. */
+    if (tipo === "audio" && /^audio\/ogg\b/i.test(String(linha.media_mime || ""))) corpo.voice = true;
     const payload = { messaging_product: "whatsapp", recipient_type: "individual", to: para, type: tipo };
     payload[tipo] = corpo;
     const falha = await chamarMeta(mensagem, payload);
