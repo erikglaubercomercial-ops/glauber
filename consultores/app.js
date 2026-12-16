@@ -713,9 +713,14 @@
   function hasFiles(dt) { return !!dt && Array.prototype.indexOf.call(dt.types || [], "Files") >= 0; }
   function wireAttachments() {
     var ta = $("composerInput");
-    /* Enter envia (Shift+Enter quebra a linha) */
+    /* No computador, Enter envia (Shift+Enter quebra a linha). No celular/tablet (tela de toque), como no WhatsApp: o Enter do teclado
+       desce uma linha e quem envia é o botão. */
+    var toque = window.matchMedia ? window.matchMedia("(hover: none) and (pointer: coarse)") : { matches: false };
+    function ajustaTecla() { ta.setAttribute("enterkeyhint", toque.matches ? "enter" : "send"); }
+    ajustaTecla();
+    if (toque.addEventListener) toque.addEventListener("change", ajustaTecla);
     ta.addEventListener("keydown", function (e) {
-      if (!C.isSendKey(e)) return;
+      if (toque.matches || !C.isSendKey(e)) return;
       e.preventDefault();
       if ($("sendBtn").disabled) return;
       submitComposer(e);
