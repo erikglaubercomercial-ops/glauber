@@ -40,7 +40,7 @@ const MAX_CHARS = 4000;
 /* mensagens que o banco levanta (texto exato) → status HTTP da resposta */
 const ERROS_DO_BANCO = { sem_login: 401, sem_acesso: 403, fora_da_janela: 409, mensagem_vazia: 400, mensagem_longa: 400,
   modelo_indisponivel: 409, modelo_recente: 409, parametros_invalidos: 400, lead_invalido: 400, telefone_invalido: 422,
-  tipo_nao_aceito: 415, arquivo_grande: 413, arquivo_inexistente: 400, legenda_longa: 400 };
+  tipo_nao_aceito: 415, arquivo_grande: 413, arquivo_inexistente: 400, legenda_longa: 400, contato_bloqueado: 403 };
 const NOME_MODELO = /^[a-z0-9_]{1,200}$/;
 
 function json(status, corpo) {

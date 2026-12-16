@@ -131,6 +131,8 @@
     modelo_recente: "Você já enviou um modelo para esta pessoa nas últimas 24 h. Espere ela responder.",
     parametros_invalidos: "Confira os campos do modelo: o nome do lead e o seu nome, com até 60 letras cada.",
     lead_invalido: "Não achei este lead. Atualize a tela e tente de novo.",
+    bloqueado: "Este contato está bloqueado. Desbloqueie para voltar a responder.",
+    contato_bloqueado: "Este contato está bloqueado. Desbloqueie para voltar a responder.",
     sem_acesso: "Esta conversa não está com você. Peça para a gestão atribuir a conversa a você.",
     sem_login: "Sua sessão expirou. Entre de novo para enviar.",
     mensagem_vazia: "Escreva a mensagem antes de enviar.",
@@ -259,12 +261,18 @@
     return fmtPhone(c && c.phone) || "Contato sem nome";
   }
   function convNameForTemplate(c, lead) { return str((lead && lead.name) || (c && c.contact_name)).trim(); }
+  function isBlocked(c) { return !!(c && c.blocked_at); }
+  /* filtros da lista de conversas. Excluída nunca aparece; bloqueada só no filtro "bloqueadas"; "favoritas" usa o mapa o.favs {id: true} (favorito é de cada pessoa) */
   function filterConvs(convs, o) {
     o = o || {};
-    var f = o.filter || "todas", q = o.q || "", leads = o.leadsById || {}, me = o.meId;
+    var f = o.filter || "todas", q = o.q || "", leads = o.leadsById || {}, me = o.meId, favs = o.favs || {};
     return (convs || []).filter(function (c) {
-      if (isQueueConv(c)) return false;   /* a fila tem aba própria (e só gestão vê) */
+      if (c.deleted_at) return false;
       var lead = c.lead_id ? leads[c.lead_id] : null;
+      if (f === "bloqueadas") return isBlocked(c) && matchesQuery(q, [convTitle(c, lead), c.phone, c.preview]);
+      if (isBlocked(c)) return false;
+      if (isQueueConv(c)) return false;   /* a fila tem aba própria (e só gestão vê) */
+      if (f === "favoritas" && !favs[c.id]) return false;
       if (f === "minhas" && convOwnerId(c, lead) !== me) return false;
       if (f === "naolidas" && !c.unread) return false;
       if (f === "aguardando" && !isWaiting(c)) return false;
@@ -516,7 +524,7 @@
     capsFor: capsFor, firstName: firstName, fillName: fillName, insertAtCaret: insertAtCaret,
     leadDigits: leadDigits, fillTemplate: fillTemplate, templateParamsOk: templateParamsOk, cleanTemplateParam: cleanTemplateParam, waLink: waLink, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
     dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
-    isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, convOwnerId: convOwnerId,
+    isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, isBlocked: isBlocked, convOwnerId: convOwnerId,
     convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,
     autoTitle: autoTitle, quickLabel: quickLabel, validateQuick: validateQuick, canEditQuick: canEditQuick, groupQuick: groupQuick,
     followupBucket: followupBucket, groupFollowups: groupFollowups, combineDateTime: combineDateTime, followupPresets: followupPresets,

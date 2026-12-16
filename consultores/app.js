@@ -17,7 +17,7 @@
   var CHAT_INTERNO = true;
 
   var POLL_LIST_MS = 20000, POLL_CHAT_MS = 8000, FOLLOWUP_EVERY = 3, LEADS_PAGE = 40, MSG_LIMIT = 200, IDS_CHUNK = 60;
-  var CONV_COLS = "id,phone,contact_name,lead_id,consultor_id,is_test,unread,preview,last_message_at,last_inbound_at,created_at";
+  var CONV_COLS = "id,phone,contact_name,lead_id,consultor_id,is_test,unread,preview,last_message_at,last_inbound_at,created_at,blocked_at";
   var LEAD_COLS = "id,name,phone,email,status,temperature,source,category,consultor_id,created_at,country_code,phone_ddd,phone_number,active";
   var FU_COLS = "id,lead_id,kind,note,due_at,remind_minutes,snoozed_until,done,consultor_id,created_by";
 
@@ -27,7 +27,7 @@
     return {
       me: null, caps: null, tab: "conversas", crmSeg: "leads", waConfigured: null, sending: {}, virt: {}, templates: [], files: {}, mediaUrls: {},
       stages: {}, stageList: [],
-      convs: [], convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
+      convs: [], favs: {}, convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
       profiles: [], profilesById: {}, team: [],
       quick: [], quickLoaded: false, quickError: false, quickForm: null, quickDeleteId: null,
@@ -139,14 +139,19 @@
   }
   function convLead(c) { return c && c.lead_id ? S.leadsById[c.lead_id] || null : null; }
   function ownerOf(c) { return C.convOwnerId(c, convLead(c)); }
-  function myConvs() { return S.convs.filter(function (c) { return !C.isQueueConv(c); }); }
-  function queueConvs() { return S.convs.filter(C.isQueueConv); }
+  function myConvs() { return S.convs.filter(function (c) { return !C.isQueueConv(c) && !C.isBlocked(c); }); }
+  function queueConvs() { return S.convs.filter(function (c) { return C.isQueueConv(c) && !C.isBlocked(c); }); }
+  function blockedConvs() { return S.convs.filter(C.isBlocked); }
 
   function refreshConvs(o) {
     o = o || {};
-    return must(supabase.from("wa_conversations").select(CONV_COLS).order("last_message_at", { ascending: false }).limit(200), "conversas").then(function (rows) {
-      var prev = {}; S.convs.forEach(function (c) { prev[c.id] = c; });
+    return Promise.all([
+      must(supabase.from("wa_conversations").select(CONV_COLS).is("deleted_at", null).order("last_message_at", { ascending: false }).limit(200), "conversas"),
+      must(supabase.from("wa_favorites").select("conversation_id"), "favoritas").then(function (r) { var m = {}; (r || []).forEach(function (f) { m[f.conversation_id] = true; }); return m; }, function (e) { logErr("favoritas", e); return null; })
+    ]).then(function (res) {
+      var rows = res[0], prev = {}; S.convs.forEach(function (c) { prev[c.id] = c; });
       var first = !S.convsLoaded;
+      if (res[1]) S.favs = res[1];
       S.convs = rows || []; S.convsLoaded = true; S.convsError = false;
       var stale = now() - S.leadsStamp > 300000;
       var leadIds = S.convs.map(function (c) { return c.lead_id; });
@@ -172,6 +177,7 @@
       var p = prev[c.id]; if (!c.last_inbound_at || c.id === S.chat.id) return false;
       if (p ? c.last_inbound_at === p.last_inbound_at : false) return false;
       if (!p && now() - Date.parse(c.last_inbound_at) > 120000) return false;
+      if (C.isBlocked(c)) return false;
       return C.isQueueConv(c) ? S.caps.viewAll : ownerOf(c) === S.me.id;
     });
     if (!news.length) return;
@@ -180,7 +186,7 @@
       { action: { label: "Abrir", fn: function () { if (C.isQueueConv(c)) { S.convFilter = "fila"; renderConvChips(); renderConvList(); } switchTab("conversas"); openChat(c.id); } }, ms: 6000 });
   }
   function badgeUnread() {
-    return S.convs.filter(function (c) { return c.unread && !C.isQueueConv(c) && (!S.caps.viewAll || ownerOf(c) === S.me.id); }).length;
+    return S.convs.filter(function (c) { return c.unread && !C.isBlocked(c) && !C.isQueueConv(c) && (!S.caps.viewAll || ownerOf(c) === S.me.id); }).length;
   }
   function myFollowups() { return S.followups.filter(function (f) { return (f.consultor_id || f.created_by) === S.me.id; }); }
   function overdueCount() { return myFollowups().filter(function (f) { return C.followupBucket(f.due_at, now()) === "overdue"; }).length; }
@@ -205,7 +211,12 @@
       aguardando: list.filter(C.isWaiting).length
     };
     counts.fila = S.caps.viewAll ? queueConvs().length : 0;
-    var defs = [["todas", "Todas"]].concat(S.caps.viewAll ? [["minhas", "Minhas"]] : []).concat([["naolidas", "Não lidas"], ["aguardando", "Aguardando"]]).concat(S.caps.viewAll ? [["fila", "Fila"]] : []);
+    counts.favoritas = list.filter(function (c) { return S.favs[c.id]; }).length;
+    counts.bloqueadas = blockedConvs().length;
+    var defs = [["todas", "Todas"]].concat(S.caps.viewAll ? [["minhas", "Minhas"]] : []).concat([["naolidas", "Não lidas"], ["aguardando", "Aguardando"]])
+      .concat(counts.favoritas || S.convFilter === "favoritas" ? [["favoritas", "Favoritas"]] : [])
+      .concat(S.caps.viewAll ? [["fila", "Fila"]] : [])
+      .concat(counts.bloqueadas || S.convFilter === "bloqueadas" ? [["bloqueadas", "Bloqueadas"]] : []);
     defs.forEach(function (d) {
       box.appendChild(h("button", { type: "button", class: "chip", "aria-pressed": S.convFilter === d[0] ? "true" : "false", onclick: function () { S.convFilter = d[0]; renderConvChips(); renderConvList(); } },
         d[1], counts[d[0]] ? h("span", { class: "n" }, counts[d[0]]) : null));
@@ -224,10 +235,11 @@
     if (S.caps.viewAll && !C.isQueueConv(c)) meta.push(tag(owner ? (owner === S.me.id ? "Minha" : nameOf(owner, "Outro consultor")) : "Sem consultor", owner === S.me.id ? "mine" : ""));
     if (wmin != null) meta.push(tag("esperando há " + C.fmtDuration(wmin), C.waitLevel(wmin)));
     if (c.is_test) meta.push(tag("teste"));
+    if (C.isBlocked(c)) meta.push(tag("bloqueado", "late"));
     var el = h("button", { type: "button", class: "list-item" + (S.chat.id === c.id ? " selected" : ""), "data-conv": c.id, onclick: function () { openChat(c.id); } },
       avatar(title),
       h("span", { class: "li-main" },
-        h("span", { class: "li-top" }, h("span", { class: "li-name" }, title), h("span", { class: "li-time" + (c.unread ? " unread" : "") }, C.fmtListTime(c.last_message_at, now()))),
+        h("span", { class: "li-top" }, h("span", { class: "li-name" }, title, S.favs[c.id] ? h("span", { class: "fav-star", role: "img", "aria-label": "favorita" }, ic("star")) : null), h("span", { class: "li-time" + (c.unread ? " unread" : "") }, C.fmtListTime(c.last_message_at, now()))),
         h("span", { class: "li-prev" }, c.preview || "…"),
         meta.length ? h("span", { class: "li-meta" }, meta) : null),
       c.unread ? h("span", { class: "dot", role: "img", "aria-label": "não lida" }) : null);
@@ -237,10 +249,12 @@
     var body = $("convBody"), top = body.scrollTop; clear(body);
     if (S.convFilter === "fila" && S.caps.viewAll) { renderQueueInto(body); body.scrollTop = top; return; }
     if (!S.convsLoaded) { body.appendChild(S.convsError ? stateBox("Não consegui carregar as conversas", "Confira a conexão e tente de novo.", retryBtn(function () { refreshConvs({ manual: true }).catch(function () {}); })) : loadingLines(5)); return; }
-    var items = C.filterConvs(S.convs, { filter: S.convFilter, q: S.convQuery, leadsById: S.leadsById, meId: S.me.id });
+    var items = C.filterConvs(S.convs, { filter: S.convFilter, q: S.convQuery, leadsById: S.leadsById, meId: S.me.id, favs: S.favs });
     if (!items.length) {
       var searching = !!S.convQuery.trim(), filtered = S.convFilter !== "todas";
       body.appendChild(searching ? stateBox("Nada encontrado", "Nenhuma conversa combina com a busca.")
+        : S.convFilter === "favoritas" ? stateBox("Nenhuma favorita", "Abra uma conversa, toque nos três pontos e escolha “Favoritar”.")
+        : S.convFilter === "bloqueadas" ? stateBox("Nenhum contato bloqueado", "Contatos bloqueados ficam aqui e podem ser desbloqueados.")
         : filtered ? stateBox("Nenhuma conversa aqui", "Troque o filtro para ver as outras.")
         : S.caps.viewAll ? stateBox("Nenhuma conversa ainda", "Quando um cliente chamar no WhatsApp oficial, a conversa aparece aqui.")
         : stateBox("Nenhuma conversa atribuída a você", "Quando a gestão passar um lead para você, ele aparece aqui, já com o histórico."));
@@ -306,6 +320,7 @@
   /* por que não dá para responder agora ("" se dá). Quem decide de verdade é o banco (wa_enqueue_outbound); aqui é só para avisar antes. */
   function replyBlock(c) {
     if (isVirtual(c)) return "sem_conversa";
+    if (C.isBlocked(c)) return "bloqueado";
     if (!CHAT_INTERNO || (S.waConfigured === false && !(c && c.is_test))) return "nao_configurado";   /* conversa de teste não usa a Meta */
     if (c && !C.janelaAberta(c.last_inbound_at, Date.now())) return "fora_da_janela";
     return "";
@@ -323,9 +338,65 @@
     if (isVirtual(c)) { note.hidden = false; note.className = "chat-note warn"; note.textContent = C.erroEnvio("sem_conversa"); }
     else if (!CHAT_INTERNO) { note.hidden = false; note.className = "chat-note warn"; note.textContent = "O envio pelo número oficial do WhatsApp ainda não está ligado. Por enquanto você lê, anota e agenda follow-up."; }
     else { var bloqueio = replyBlock(c); note.hidden = !bloqueio; note.className = "chat-note warn"; note.textContent = bloqueio ? C.erroEnvio(bloqueio) : ""; }
-    if (!note.hidden && podeUsarModelo(c, replyBlock(c))) {
+    $("chatMenu").hidden = isVirtual(c);
+    if (!note.hidden && C.isBlocked(c)) {
+      note.appendChild(h("button", { class: "btn btn-sm chat-note-btn", type: "button", onclick: function () { setBlocked(c.id, false); } }, "Desbloquear"));
+    } else if (!note.hidden && podeUsarModelo(c, replyBlock(c))) {
       note.appendChild(h("button", { class: "btn btn-sm chat-note-btn", type: "button", onclick: function () { openTemplateSheet(); } }, "Usar modelo"));
     }
+  }
+  /* ---------------- favoritar, bloquear e excluir ---------------- */
+  function actionFail(what, e) {
+    logErr(what, e); var raw = (e && ((e.detail && e.detail.message) || e.message)) || "";
+    toast(raw.indexOf("sem_acesso") >= 0 ? C.erroEnvio("sem_acesso") : raw.indexOf("sem_login") >= 0 ? C.erroEnvio("sem_login") : "Não consegui concluir. Confira a conexão e tente de novo.", { error: true });
+  }
+  function toggleFavorite(id) {
+    var on = !S.favs[id];
+    if (on) S.favs[id] = true; else delete S.favs[id];
+    renderConvChips(); renderConvList();
+    toast(on ? "Conversa favoritada." : "Removida das favoritas.");
+    Promise.resolve(supabase.rpc("wa_set_favorite", { p_conv: id, p_on: on })).then(function (r) { if (r && r.error) throw fail("favoritar", r.error); }).catch(function (e) {
+      if (on) delete S.favs[id]; else S.favs[id] = true;
+      renderConvChips(); renderConvList(); actionFail("favoritar", e);
+    });
+  }
+  function setBlocked(id, on) {
+    var c = findConv(id); if (!c) return Promise.resolve();
+    return Promise.resolve(supabase.rpc("wa_set_blocked", { p_conv: id, p_on: on })).then(function (r) { if (r && r.error) throw fail("bloquear", r.error); }).then(function () {
+      c.blocked_at = on ? new Date().toISOString() : null; if (on) c.unread = false;
+      if (on && S.convFilter !== "bloqueadas" && S.chat.id === id) { /* segue na conversa aberta; ela só sai de "Todas" */ }
+      renderChatHead(); setMode(S.chat.mode); renderConvChips(); renderConvList(); updateBadges();
+      toast(on ? "Contato bloqueado. Ninguém da equipe consegue responder até desbloquear." : "Contato desbloqueado.");
+    }).catch(function (e) { actionFail("bloquear", e); });
+  }
+  function deleteConv(id) {
+    return Promise.resolve(supabase.rpc("wa_delete_conv", { p_conv: id })).then(function (r) { if (r && r.error) throw fail("excluir", r.error); }).then(function () {
+      S.convs = S.convs.filter(function (c) { return c.id !== id; }); delete S.favs[id]; delete S.drafts[id];
+      closeSheet(); if (S.chat.id === id) setTimeout(function () { if (S.chat.id === id) closeChat(); }, 120);   /* espera a folha fechar (no celular ela mexe no histórico) */
+      renderConvChips(); renderConvList(); renderQueue(); updateBadges();
+      toast("Conversa excluída. Se o cliente escrever de novo, ela volta.");
+    }).catch(function (e) { actionFail("excluir", e); });
+  }
+  function openChatMenu() {
+    var c = findConv(S.chat.id); if (!c || isVirtual(c)) return;
+    openSheet({ key: "chatmenu", title: chatTitle(c), sub: C.fmtPhone(c.phone), render: function (body) {
+      var fav = !!S.favs[c.id], blk = C.isBlocked(c);
+      body.appendChild(h("div", { class: "sheet-section" },
+        h("button", { class: "btn btn-block menu-act", type: "button", onclick: function () { closeSheet(); toggleFavorite(c.id); } }, ic("star"), fav ? "Remover das favoritas" : "Favoritar"),
+        h("button", { class: "btn btn-block menu-act", type: "button", onclick: function () { if (blk) { closeSheet(); setBlocked(c.id, false); } else confirmSheet(c, "block"); } }, ic("ban"), blk ? "Desbloquear contato" : "Bloquear contato"),
+        h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmSheet(c, "delete"); } }, ic("trash"), "Excluir conversa")));
+    } });
+  }
+  function confirmSheet(c, what) {
+    var del = what === "delete";
+    openSheet({ key: "chatmenu-" + what, title: del ? "Excluir esta conversa?" : "Bloquear este contato?", sub: chatTitle(c), back: function () { openChatMenu(); }, render: function (body) {
+      body.appendChild(h("p", { class: "confirm-text" }, del
+        ? "Ela some da sua lista e da dos colegas. O histórico fica guardado no CRM e, se o cliente escrever de novo, a conversa volta."
+        : "Ninguém da equipe consegue responder nem mandar modelo para este contato. O que ele escrever continua sendo guardado, mas sem aviso. Você pode desbloquear quando quiser."));
+      body.appendChild(h("div", { class: "sheet-section" },
+        h("button", { class: "btn btn-block " + (del ? "btn-danger" : "btn-primary"), type: "button", onclick: function () { if (del) deleteConv(c.id); else { closeSheet(); setBlocked(c.id, true); } } }, del ? "Excluir conversa" : "Bloquear contato"),
+        h("button", { class: "btn btn-block", type: "button", onclick: function () { openChatMenu(); } }, "Cancelar")));
+    } });
   }
   /* modelo (template aprovado pela Meta): único jeito de puxar conversa com lead que não escreveu ou de voltar depois de 24 h */
   function podeUsarModelo(c, bloqueio) {
@@ -1807,6 +1878,7 @@
     $("fuNew").addEventListener("click", function () { openFollowupForm({}); });
     $("chatBack").addEventListener("click", closeChat);
     $("chatInfo").addEventListener("click", function () { openContactSheet(S.chat.id); });
+    $("chatMenu").addEventListener("click", openChatMenu);
     $("pushBtn").addEventListener("click", function () { $("meMenu").hidden = true; pushState().then(function (st) { if (st === "ligado") disablePush(); else if (st === "desligado") enablePush(); }); });
     if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
       var m = e.data || {};

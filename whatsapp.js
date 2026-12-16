@@ -58,7 +58,7 @@ function waBubble(m, when) {
 }
 
 async function waLoadConvs() {
-  const { data, error } = await supabase.from("wa_conversations").select("*").order("last_message_at", { ascending: false }).limit(300);
+  const { data, error } = await supabase.from("wa_conversations").select("*").is("deleted_at", null).order("last_message_at", { ascending: false }).limit(300);
   if (error) { console.error("Erro ao carregar conversas:", error); return false; }
   wa.convs = data || [];
   /* anúncio de origem (Click-to-WhatsApp): o mais recente de cada conversa */

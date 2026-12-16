@@ -432,6 +432,18 @@ test("áudio OGG/Opus vai como nota de voz (voice: true); MP3 e outros seguem co
   assert.equal("voice" in corpoDe(img.chamadas.find(c => c.url.includes("graph.facebook.com"))).image, false);
 });
 
+test("contato bloqueado: o banco recusa e a função devolve 403 com o código, sem chamar a Meta", async () => {
+  const net = rede((url) => {
+    if (url.includes("/rest/v1/rpc/wa_enqueue_outbound")) return resposta(400, { message: "contato_bloqueado" });
+    throw new Error("chamada inesperada: " + url);
+  });
+  const h = createHandler({ env: ENV, fetch: net.fetch });
+  const r = await h(pedido({ conversation_id: CONV, body: "oi" }));
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).code, "contato_bloqueado");
+  assert.equal(net.chamadas.some(c => c.url.includes("graph.facebook.com")), false);
+});
+
 test("anexo: caminho de outra conversa, com .. ou fora de /out/ é recusado sem tocar a rede", async () => {
   const net = rede(nada);
   const h = createHandler({ env: ENV, fetch: net.fetch });

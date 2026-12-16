@@ -484,3 +484,10 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 .wa-speed[hidden] { display: none; }
 .wa-audio.is-failed { opacity: .7; }
 .wa-audio.is-failed .wa-play { cursor: not-allowed; }
+
+/* favoritar, bloquear e excluir */
+.fav-star { display: inline-flex; margin-left: 5px; color: #e0a100; vertical-align: -2px; }
+.fav-star .ic { width: 14px; height: 14px; fill: currentColor; stroke: currentColor; }
+.menu-act { display: flex; align-items: center; justify-content: flex-start; gap: 12px; text-align: left; margin-bottom: 8px; min-height: 48px; }
+.menu-act.danger { color: var(--red); }
+.confirm-text { margin: 0 0 14px; line-height: 1.45; color: var(--muted, inherit); }

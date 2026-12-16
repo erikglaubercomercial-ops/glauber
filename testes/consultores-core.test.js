@@ -381,4 +381,23 @@ t("avisos: chave VAPID em base64url vira bytes e o destino do aviso é lido com 
   assert.strictEqual(C.openFromUrl("/consultores/?x=1"), null); assert.strictEqual(C.openFromUrl("::::"), null);
 });
 
+t("filtros: excluída nunca aparece; bloqueada só em Bloqueadas; Favoritas usa o mapa de quem está logado", () => {
+  const base = { phone: "5511900000000", contact_name: "X", lead_id: "L", consultor_id: "me", unread: false, preview: "", last_inbound_at: null, last_message_at: null };
+  const convs = [
+    { ...base, id: "ok", contact_name: "Normal" },
+    { ...base, id: "fav", contact_name: "Favorita" },
+    { ...base, id: "blk", contact_name: "Bloqueada", blocked_at: "2026-12-16T10:00:00Z", unread: true },
+    { ...base, id: "del", contact_name: "Excluida", deleted_at: "2026-12-16T10:00:00Z" },
+    { ...base, id: "blkfila", contact_name: "Bloqueada da fila", lead_id: null, consultor_id: null, blocked_at: "2026-12-16T10:00:00Z" }
+  ];
+  const ids = o => C.filterConvs(convs, { leadsById: {}, meId: "me", favs: { fav: true, del: true, blk: true }, ...o }).map(c => c.id);
+  assert.deepStrictEqual(ids({}), ["ok", "fav"], "bloqueada e excluída fora de Todas");
+  assert.deepStrictEqual(ids({ filter: "naolidas" }), [], "bloqueada não conta como não lida");
+  assert.deepStrictEqual(ids({ filter: "favoritas" }), ["fav"], "favorita bloqueada ou excluída não aparece em Favoritas");
+  assert.deepStrictEqual(ids({ filter: "bloqueadas" }), ["blk", "blkfila"], "excluída nunca; bloqueada da fila entra para poder desbloquear");
+  assert.deepStrictEqual(ids({ filter: "bloqueadas", q: "fila" }), ["blkfila"]);
+  assert.strictEqual(C.isBlocked(convs[2]), true); assert.strictEqual(C.isBlocked(convs[0]), false); assert.strictEqual(C.isBlocked(null), false);
+  assert.ok(/bloqueado/i.test(C.erroEnvio("contato_bloqueado")) && /bloqueado/i.test(C.erroEnvio("bloqueado")));
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));
