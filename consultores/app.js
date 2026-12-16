@@ -27,7 +27,7 @@
     return {
       me: null, caps: null, tab: "conversas", crmSeg: "leads", waConfigured: null, sending: {}, virt: {}, templates: [], files: {}, mediaUrls: {},
       stages: {}, stageList: [],
-      convs: [], favs: {}, convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
+      convs: [], favs: {}, pins: {}, arch: {}, swipeOpen: null, convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
       profiles: [], profilesById: {}, team: [],
       quick: [], quickLoaded: false, quickError: false, quickForm: null, quickDeleteId: null,
@@ -139,7 +139,7 @@
   }
   function convLead(c) { return c && c.lead_id ? S.leadsById[c.lead_id] || null : null; }
   function ownerOf(c) { return C.convOwnerId(c, convLead(c)); }
-  function myConvs() { return S.convs.filter(function (c) { return !C.isQueueConv(c) && !C.isBlocked(c); }); }
+  function myConvs() { return S.convs.filter(function (c) { return !C.isQueueConv(c) && !C.isBlocked(c) && !S.arch[c.id]; }); }
   function queueConvs() { return S.convs.filter(function (c) { return C.isQueueConv(c) && !C.isBlocked(c); }); }
   function blockedConvs() { return S.convs.filter(C.isBlocked); }
 
@@ -147,11 +147,13 @@
     o = o || {};
     return Promise.all([
       must(supabase.from("wa_conversations").select(CONV_COLS).is("deleted_at", null).order("last_message_at", { ascending: false }).limit(200), "conversas"),
-      must(supabase.from("wa_favorites").select("conversation_id"), "favoritas").then(function (r) { var m = {}; (r || []).forEach(function (f) { m[f.conversation_id] = true; }); return m; }, function (e) { logErr("favoritas", e); return null; })
+      must(supabase.from("wa_favorites").select("conversation_id"), "favoritas").then(function (r) { var m = {}; (r || []).forEach(function (f) { m[f.conversation_id] = true; }); return m; }, function (e) { logErr("favoritas", e); return null; }),
+      must(supabase.from("wa_conv_prefs").select("conversation_id,pinned_at,archived_at"), "fixadas e arquivadas").then(function (r) { var p = {}, a = {}; (r || []).forEach(function (x) { if (x.pinned_at) p[x.conversation_id] = true; if (x.archived_at) a[x.conversation_id] = true; }); return { pins: p, arch: a }; }, function (e) { logErr("fixadas e arquivadas", e); return null; })
     ]).then(function (res) {
       var rows = res[0], prev = {}; S.convs.forEach(function (c) { prev[c.id] = c; });
       var first = !S.convsLoaded;
       if (res[1]) S.favs = res[1];
+      if (res[2]) { S.pins = res[2].pins; S.arch = res[2].arch; }
       S.convs = rows || []; S.convsLoaded = true; S.convsError = false;
       var stale = now() - S.leadsStamp > 300000;
       var leadIds = S.convs.map(function (c) { return c.lead_id; });
@@ -186,7 +188,7 @@
       { action: { label: "Abrir", fn: function () { if (C.isQueueConv(c)) { S.convFilter = "fila"; renderConvChips(); renderConvList(); } switchTab("conversas"); openChat(c.id); } }, ms: 6000 });
   }
   function badgeUnread() {
-    return S.convs.filter(function (c) { return c.unread && !C.isBlocked(c) && !C.isQueueConv(c) && (!S.caps.viewAll || ownerOf(c) === S.me.id); }).length;
+    return S.convs.filter(function (c) { return c.unread && !C.isBlocked(c) && !S.arch[c.id] && !C.isQueueConv(c) && (!S.caps.viewAll || ownerOf(c) === S.me.id); }).length;
   }
   function myFollowups() { return S.followups.filter(function (f) { return (f.consultor_id || f.created_by) === S.me.id; }); }
   function overdueCount() { return myFollowups().filter(function (f) { return C.followupBucket(f.due_at, now()) === "overdue"; }).length; }
@@ -213,9 +215,11 @@
     counts.fila = S.caps.viewAll ? queueConvs().length : 0;
     counts.favoritas = list.filter(function (c) { return S.favs[c.id]; }).length;
     counts.bloqueadas = blockedConvs().length;
+    counts.arquivadas = S.convs.filter(function (c) { return S.arch[c.id] && !C.isBlocked(c); }).length;
     var defs = [["todas", "Todas"]].concat(S.caps.viewAll ? [["minhas", "Minhas"]] : []).concat([["naolidas", "Não lidas"], ["aguardando", "Aguardando"]])
       .concat(counts.favoritas || S.convFilter === "favoritas" ? [["favoritas", "Favoritas"]] : [])
       .concat(S.caps.viewAll ? [["fila", "Fila"]] : [])
+      .concat(counts.arquivadas || S.convFilter === "arquivadas" ? [["arquivadas", "Arquivadas"]] : [])
       .concat(counts.bloqueadas || S.convFilter === "bloqueadas" ? [["bloqueadas", "Bloqueadas"]] : []);
     defs.forEach(function (d) {
       box.appendChild(h("button", { type: "button", class: "chip", "aria-pressed": S.convFilter === d[0] ? "true" : "false", onclick: function () { S.convFilter = d[0]; renderConvChips(); renderConvList(); } },
@@ -236,24 +240,74 @@
     if (wmin != null) meta.push(tag("esperando há " + C.fmtDuration(wmin), C.waitLevel(wmin)));
     if (c.is_test) meta.push(tag("teste"));
     if (C.isBlocked(c)) meta.push(tag("bloqueado", "late"));
-    var el = h("button", { type: "button", class: "list-item" + (S.chat.id === c.id ? " selected" : ""), "data-conv": c.id, onclick: function () { openChat(c.id); } },
+    var el = h("button", { type: "button", class: "list-item" + (S.chat.id === c.id ? " selected" : ""), "data-conv": c.id },
       avatar(title),
       h("span", { class: "li-main" },
-        h("span", { class: "li-top" }, h("span", { class: "li-name" }, title, S.favs[c.id] ? h("span", { class: "fav-star", role: "img", "aria-label": "favorita" }, ic("star")) : null), h("span", { class: "li-time" + (c.unread ? " unread" : "") }, C.fmtListTime(c.last_message_at, now()))),
+        h("span", { class: "li-top" }, h("span", { class: "li-name" }, title, S.favs[c.id] ? h("span", { class: "fav-star", role: "img", "aria-label": "favorita" }, ic("star")) : null, S.pins[c.id] ? h("span", { class: "li-pin", role: "img", "aria-label": "fixada" }, ic("pin")) : null), h("span", { class: "li-time" + (c.unread ? " unread" : "") }, C.fmtListTime(c.last_message_at, now()))),
         h("span", { class: "li-prev" }, c.preview || "…"),
         meta.length ? h("span", { class: "li-meta" }, meta) : null),
       c.unread ? h("span", { class: "dot", role: "img", "aria-label": "não lida" }) : null);
-    return el;
+    return swipeRow(c, el);
+  }
+  /* ---- arrastar a conversa para o lado: aparecem Fixar, Arquivar e Excluir ---- */
+  var SWIPE_BTN = 72, SWIPE_W = SWIPE_BTN * 3, swipeSuppress = 0;
+  function setSwipeOpen(row, id, open) {
+    [].forEach.call(document.querySelectorAll("#convBody .swipe-row.open"), function (r) { if (r !== row) r.classList.remove("open"); });
+    row.classList.toggle("open", !!open); row.querySelector(".list-item").style.transform = "";
+    S.swipeOpen = open ? id : (S.swipeOpen === id ? null : S.swipeOpen);
+  }
+  function swipeRow(c, item) {
+    var id = c.id, pinned = !!S.pins[id], arch = !!S.arch[id];
+    function act(cls, label, icon, fn) { return h("button", { type: "button", class: "swipe-act " + cls, onclick: function (e) { e.stopPropagation(); setSwipeOpen(row, id, false); fn(); } }, ic(icon), label); }
+    var row = h("div", { class: "swipe-row" + (S.swipeOpen === id ? " open" : ""), "data-row": id },
+      h("div", { class: "swipe-actions" },
+        act("pin", pinned ? "Desafixar" : "Fixar", "pin", function () { setPinned(id, !pinned); }),
+        act("arch", arch ? "Desarquivar" : "Arquivar", "archive", function () { setArchived(id, !arch); }),
+        act("del", "Excluir", "trash", function () { confirmSheet(c, "delete", true); })),
+      item);
+    item.onclick = function () {
+      if (Date.now() < swipeSuppress) return;
+      if (row.classList.contains("open")) { setSwipeOpen(row, id, false); return; }
+      openChat(id);
+    };
+    var st = null;
+    item.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      st = { x: e.clientX, y: e.clientY, base: row.classList.contains("open") ? -SWIPE_W : 0, mode: "", pid: e.pointerId, now: 0 };
+    });
+    item.addEventListener("pointermove", function (e) {
+      if (!st || e.pointerId !== st.pid) return;
+      var dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.mode) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.3) {
+          st.mode = "h"; try { item.setPointerCapture(e.pointerId); } catch (x) { /* sem captura */ }
+          [].forEach.call(document.querySelectorAll("#convBody .swipe-row.open"), function (r) { if (r !== row) r.classList.remove("open"); });
+          row.classList.add("dragging");
+        } else { st = null; return; }
+      }
+      st.now = Math.max(-SWIPE_W, Math.min(0, st.base + dx));
+      item.style.transform = "translateX(" + st.now + "px)";
+    });
+    function end(e) {
+      if (!st || e.pointerId !== st.pid) return;
+      var s = st; st = null; if (s.mode !== "h") return;
+      row.classList.remove("dragging"); swipeSuppress = Date.now() + 350;
+      setSwipeOpen(row, id, e.type !== "pointercancel" && s.now < -SWIPE_W / 2);
+    }
+    item.addEventListener("pointerup", end); item.addEventListener("pointercancel", end);
+    return row;
   }
   function renderConvList() {
     var body = $("convBody"), top = body.scrollTop; clear(body);
     if (S.convFilter === "fila" && S.caps.viewAll) { renderQueueInto(body); body.scrollTop = top; return; }
     if (!S.convsLoaded) { body.appendChild(S.convsError ? stateBox("Não consegui carregar as conversas", "Confira a conexão e tente de novo.", retryBtn(function () { refreshConvs({ manual: true }).catch(function () {}); })) : loadingLines(5)); return; }
-    var items = C.filterConvs(S.convs, { filter: S.convFilter, q: S.convQuery, leadsById: S.leadsById, meId: S.me.id, favs: S.favs });
+    var items = C.filterConvs(S.convs, { filter: S.convFilter, q: S.convQuery, leadsById: S.leadsById, meId: S.me.id, favs: S.favs, arch: S.arch, pins: S.pins });
     if (!items.length) {
       var searching = !!S.convQuery.trim(), filtered = S.convFilter !== "todas";
       body.appendChild(searching ? stateBox("Nada encontrado", "Nenhuma conversa combina com a busca.")
         : S.convFilter === "favoritas" ? stateBox("Nenhuma favorita", "Abra uma conversa, toque nos três pontos e escolha “Favoritar”.")
+        : S.convFilter === "arquivadas" ? stateBox("Nenhuma conversa arquivada", "Arraste uma conversa para o lado e toque em Arquivar. Quando o cliente escrever, ela volta para a lista.")
         : S.convFilter === "bloqueadas" ? stateBox("Nenhum contato bloqueado", "Contatos bloqueados ficam aqui e podem ser desbloqueados.")
         : filtered ? stateBox("Nenhuma conversa aqui", "Troque o filtro para ver as outras.")
         : S.caps.viewAll ? stateBox("Nenhuma conversa ainda", "Quando um cliente chamar no WhatsApp oficial, a conversa aparece aqui.")
@@ -360,6 +414,19 @@
       renderConvChips(); renderConvList(); actionFail("favoritar", e);
     });
   }
+  function setPref(id, rpcName, key, map, on, okMsg, offMsg) {
+    var was = !!map[id];
+    if (on) map[id] = true; else delete map[id];
+    renderConvChips(); renderConvList(); updateBadges();
+    toast(on ? okMsg : offMsg);
+    var args = { p_conv: id, p_on: on };
+    Promise.resolve(supabase.rpc(rpcName, args)).then(function (r) { if (r && r.error) throw fail(key, r.error); }).catch(function (e) {
+      if (was) map[id] = true; else delete map[id];
+      renderConvChips(); renderConvList(); updateBadges(); actionFail(key, e);
+    });
+  }
+  function setPinned(id, on) { setPref(id, "wa_set_pinned", "fixar", S.pins, on, "Conversa fixada no topo.", "Conversa desafixada."); }
+  function setArchived(id, on) { setPref(id, "wa_set_archived", "arquivar", S.arch, on, "Conversa arquivada. Se o cliente escrever, ela volta para a lista.", "Conversa de volta à lista."); }
   function setBlocked(id, on) {
     var c = findConv(id); if (!c) return Promise.resolve();
     return Promise.resolve(supabase.rpc("wa_set_blocked", { p_conv: id, p_on: on })).then(function (r) { if (r && r.error) throw fail("bloquear", r.error); }).then(function () {
@@ -407,30 +474,32 @@
   function openChatMenu() {
     var c = findConv(S.chat.id); if (!c || isVirtual(c)) return;
     openSheet({ key: "chatmenu", title: chatTitle(c), sub: C.fmtPhone(c.phone), render: function (body) {
-      var fav = !!S.favs[c.id], blk = C.isBlocked(c);
+      var fav = !!S.favs[c.id], blk = C.isBlocked(c), pin = !!S.pins[c.id], arq = !!S.arch[c.id];
       body.appendChild(h("div", { class: "sheet-section" },
         h("button", { class: "btn btn-block menu-act", type: "button", onclick: function () { closeSheet(); toggleFavorite(c.id); } }, ic("star"), fav ? "Remover das favoritas" : "Favoritar"),
+        h("button", { class: "btn btn-block menu-act", type: "button", onclick: function () { closeSheet(); setPinned(c.id, !pin); } }, ic("pin"), pin ? "Desafixar conversa" : "Fixar conversa"),
+        h("button", { class: "btn btn-block menu-act", type: "button", onclick: function () { closeSheet(); setArchived(c.id, !arq); } }, ic("archive"), arq ? "Desarquivar conversa" : "Arquivar conversa"),
         h("button", { class: "btn btn-block menu-act", type: "button", onclick: function () { if (blk) { closeSheet(); setBlocked(c.id, false); } else confirmSheet(c, "block"); } }, ic("ban"), blk ? "Desbloquear contato" : "Bloquear contato"),
         h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmSheet(c, "delete"); } }, ic("trash"), "Excluir conversa")));
     } });
   }
-  function confirmForever(c) {
-    openSheet({ key: "chatmenu-forever", title: "Apagar para sempre?", sub: chatTitle(c), back: function () { confirmSheet(c, "delete"); }, render: function (body) {
+  function confirmForever(c, fromSwipe) {
+    openSheet({ key: "chatmenu-forever", title: "Apagar para sempre?", sub: chatTitle(c), back: function () { confirmSheet(c, "delete", fromSwipe); }, render: function (body) {
       body.appendChild(h("p", { class: "confirm-text" }, "Isto NÃO tem volta. Somem todas as mensagens, notas internas, áudios, fotos e arquivos desta conversa, para você e para a equipe. O lead e o registro do anúncio de origem continuam no CRM."));
       var go = h("button", { class: "btn btn-block btn-danger", type: "button", onclick: function () { deleteForever(c.id, go); } }, "Sim, apagar para sempre");
-      body.appendChild(h("div", { class: "sheet-section" }, go, h("button", { class: "btn btn-block", type: "button", onclick: function () { confirmSheet(c, "delete"); } }, "Voltar")));
+      body.appendChild(h("div", { class: "sheet-section" }, go, h("button", { class: "btn btn-block", type: "button", onclick: function () { confirmSheet(c, "delete", fromSwipe); } }, "Voltar")));
     } });
   }
-  function confirmSheet(c, what) {
+  function confirmSheet(c, what, fromSwipe) {
     var del = what === "delete";
-    openSheet({ key: "chatmenu-" + what, title: del ? "Excluir esta conversa?" : "Bloquear este contato?", sub: chatTitle(c), back: function () { openChatMenu(); }, render: function (body) {
+    openSheet({ key: "chatmenu-" + what, title: del ? "Excluir esta conversa?" : "Bloquear este contato?", sub: chatTitle(c), back: fromSwipe ? null : function () { openChatMenu(); }, render: function (body) {
       body.appendChild(h("p", { class: "confirm-text" }, del
         ? "Ela some da sua lista e da dos colegas. O histórico fica guardado no CRM e, se o cliente escrever de novo, a conversa volta." + (S.caps.deleteForever ? " Como ADM, você também pode apagar de vez." : "")
         : "Ninguém da equipe consegue responder nem mandar modelo para este contato. O que ele escrever continua sendo guardado, mas sem aviso. Você pode desbloquear quando quiser."));
       body.appendChild(h("div", { class: "sheet-section" },
         h("button", { class: "btn btn-block " + (del ? "btn-danger" : "btn-primary"), type: "button", onclick: function () { if (del) deleteConv(c.id); else { closeSheet(); setBlocked(c.id, true); } } }, del ? "Excluir conversa" : "Bloquear contato"),
-        del && S.caps.deleteForever ? h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmForever(c); } }, ic("trash"), "Excluir definitivamente…") : null,
-        h("button", { class: "btn btn-block", type: "button", onclick: function () { openChatMenu(); } }, "Cancelar")));
+        del && S.caps.deleteForever ? h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmForever(c, fromSwipe); } }, ic("trash"), "Excluir definitivamente…") : null,
+        h("button", { class: "btn btn-block", type: "button", onclick: function () { if (fromSwipe) closeSheet(); else openChatMenu(); } }, "Cancelar")));
     } });
   }
   /* modelo (template aprovado pela Meta): único jeito de puxar conversa com lead que não escreveu ou de voltar depois de 24 h */

@@ -400,4 +400,20 @@ t("filtros: excluída nunca aparece; bloqueada só em Bloqueadas; Favoritas usa 
   assert.ok(/bloqueado/i.test(C.erroEnvio("contato_bloqueado")) && /bloqueado/i.test(C.erroEnvio("bloqueado")));
 });
 
+t("filtros: arquivada só em Arquivadas; fixadas sobem para o topo (menos em Arquivadas e Bloqueadas)", () => {
+  const base = { phone: "5511900000000", contact_name: "X", lead_id: "L", consultor_id: "me", unread: false, preview: "", last_inbound_at: null, last_message_at: null };
+  const convs = [
+    { ...base, id: "a", contact_name: "Ana" }, { ...base, id: "b", contact_name: "Bia" }, { ...base, id: "c", contact_name: "Caio" },
+    { ...base, id: "arq", contact_name: "Arquivada" }, { ...base, id: "blk", contact_name: "Bloq", blocked_at: "2026-12-16T10:00:00Z" }
+  ];
+  const ids = o => C.filterConvs(convs, { leadsById: {}, meId: "me", ...o }).map(c => c.id);
+  assert.deepStrictEqual(ids({ arch: { arq: true } }), ["a", "b", "c"], "arquivada fora de Todas");
+  assert.deepStrictEqual(ids({ arch: { arq: true }, filter: "arquivadas" }), ["arq"]);
+  assert.deepStrictEqual(ids({ arch: { blk: true }, filter: "arquivadas" }), [], "bloqueada não aparece em Arquivadas");
+  assert.deepStrictEqual(ids({ pins: { c: true } }), ["c", "a", "b", "arq"], "fixada sobe; o resto mantém a ordem");
+  assert.deepStrictEqual(ids({ pins: { c: true, b: true } }), ["b", "c", "a", "arq"], "várias fixadas mantêm a ordem entre si");
+  assert.deepStrictEqual(ids({ pins: { c: true }, arch: { c: true }, filter: "arquivadas" }), ["c"]);
+  assert.deepStrictEqual(ids({ pins: { c: true }, arch: { c: true } }), ["a", "b", "arq"], "fixada e arquivada: arquivo vence");
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));

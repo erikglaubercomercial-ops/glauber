@@ -263,15 +263,18 @@
   }
   function convNameForTemplate(c, lead) { return str((lead && lead.name) || (c && c.contact_name)).trim(); }
   function isBlocked(c) { return !!(c && c.blocked_at); }
-  /* filtros da lista de conversas. Excluída nunca aparece; bloqueada só no filtro "bloqueadas"; "favoritas" usa o mapa o.favs {id: true} (favorito é de cada pessoa) */
+  /* filtros da lista de conversas. Excluída nunca aparece; bloqueada só no filtro "bloqueadas"; arquivada só no filtro "arquivadas".
+     Mapas {id: true} de quem está logado (cada pessoa tem os seus): o.favs (favoritas), o.arch (arquivadas), o.pins (fixadas: sobem para o topo). */
   function filterConvs(convs, o) {
     o = o || {};
-    var f = o.filter || "todas", q = o.q || "", leads = o.leadsById || {}, me = o.meId, favs = o.favs || {};
-    return (convs || []).filter(function (c) {
+    var f = o.filter || "todas", q = o.q || "", leads = o.leadsById || {}, me = o.meId, favs = o.favs || {}, arch = o.arch || {}, pins = o.pins || {};
+    var out = (convs || []).filter(function (c) {
       if (c.deleted_at) return false;
       var lead = c.lead_id ? leads[c.lead_id] : null;
       if (f === "bloqueadas") return isBlocked(c) && matchesQuery(q, [convTitle(c, lead), c.phone, c.preview]);
       if (isBlocked(c)) return false;
+      if (f === "arquivadas") return !!arch[c.id] && matchesQuery(q, [convTitle(c, lead), c.phone, c.preview]);
+      if (arch[c.id]) return false;
       if (isQueueConv(c)) return false;   /* a fila tem aba própria (e só gestão vê) */
       if (f === "favoritas" && !favs[c.id]) return false;
       if (f === "minhas" && convOwnerId(c, lead) !== me) return false;
@@ -279,6 +282,8 @@
       if (f === "aguardando" && !isWaiting(c)) return false;
       return matchesQuery(q, [convTitle(c, lead), c.phone, c.preview]);
     });
+    if (f === "bloqueadas" || f === "arquivadas") return out;
+    return out.filter(function (c) { return pins[c.id]; }).concat(out.filter(function (c) { return !pins[c.id]; }));   /* fixadas primeiro, cada grupo na ordem de antes */
   }
   function groupByDay(msgs, now) {
     var out = [], last = "";
