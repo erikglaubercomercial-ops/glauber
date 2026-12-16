@@ -60,7 +60,8 @@
       isSocio: socio,
       viewAll: allowed && (mgr || socio),    /* ver as conversas de todos (o banco libera para ADM, Gerente e Sócio) */
       assign: allowed && mgr,                /* distribuir a fila: a função wa_assign só aceita ADM e Gerente */
-      editTeamQuick: allowed && mgr          /* respostas rápidas da equipe: só ADM e Gerente editam */
+      editTeamQuick: allowed && mgr,         /* respostas rápidas da equipe: só ADM e Gerente editam */
+      deleteForever: allowed && role === "ADM"   /* apagar conversa de vez: a função wa_delete_forever só aceita ADM */
     };
   }
 

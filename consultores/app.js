@@ -369,13 +369,40 @@
       toast(on ? "Contato bloqueado. Ninguém da equipe consegue responder até desbloquear." : "Contato desbloqueado.");
     }).catch(function (e) { actionFail("bloquear", e); });
   }
+  function afterRemoved(id, msg) {
+    S.convs = S.convs.filter(function (c) { return c.id !== id; }); delete S.favs[id]; delete S.drafts[id];
+    closeSheet(); if (S.chat.id === id) setTimeout(function () { if (S.chat.id === id) closeChat(); }, 120);   /* espera a folha fechar (no celular ela mexe no histórico) */
+    renderConvChips(); renderConvList(); renderQueue(); updateBadges();
+    toast(msg, { ms: 5000 });
+  }
   function deleteConv(id) {
     return Promise.resolve(supabase.rpc("wa_delete_conv", { p_conv: id })).then(function (r) { if (r && r.error) throw fail("excluir", r.error); }).then(function () {
-      S.convs = S.convs.filter(function (c) { return c.id !== id; }); delete S.favs[id]; delete S.drafts[id];
-      closeSheet(); if (S.chat.id === id) setTimeout(function () { if (S.chat.id === id) closeChat(); }, 120);   /* espera a folha fechar (no celular ela mexe no histórico) */
-      renderConvChips(); renderConvList(); renderQueue(); updateBadges();
-      toast("Conversa excluída. Se o cliente escrever de novo, ela volta.");
+      afterRemoved(id, "Conversa excluída. Se o cliente escrever de novo, ela volta.");
     }).catch(function (e) { actionFail("excluir", e); });
+  }
+  /* ADM: apaga a conversa de vez (mensagens, notas e arquivos). Primeiro os arquivos, pela API do Storage; só se todos saírem é que o banco apaga a conversa. */
+  function mediaPathsOf(id) {
+    var out = [];
+    function page(from) {
+      return must(supabase.from("wa_messages").select("media_path").eq("conversation_id", id).not("media_path", "is", null).range(from, from + 999), "arquivos").then(function (rows) {
+        (rows || []).forEach(function (r) { if (r.media_path) out.push(r.media_path); });
+        return rows && rows.length === 1000 ? page(from + 1000) : out;
+      });
+    }
+    return page(0);
+  }
+  function deleteForever(id, btn) {
+    if (!S.caps.deleteForever || S.busy["forever:" + id]) return Promise.resolve();
+    S.busy["forever:" + id] = true; if (btn) { btn.disabled = true; btn.textContent = "Apagando…"; }
+    return mediaPathsOf(id).then(function (paths) {
+      return chunks(paths, 100).reduce(function (p, part) {
+        return p.then(function () { return Promise.resolve(supabase.storage.from(MEDIA_BUCKET).remove(part)).then(function (r) { if (r && r.error) throw fail("apagar arquivos", r.error); }); });
+      }, Promise.resolve());
+    }).then(function () { return supabase.rpc("wa_delete_forever", { p_conv: id }); })
+      .then(function (r) { if (r && r.error) throw fail("apagar de vez", r.error); })
+      .then(function () { afterRemoved(id, "Conversa apagada definitivamente."); })
+      .catch(function (e) { if (btn) { btn.disabled = false; btn.textContent = "Sim, apagar para sempre"; } actionFail("apagar de vez", e); })
+      .then(function () { delete S.busy["forever:" + id]; });
   }
   function openChatMenu() {
     var c = findConv(S.chat.id); if (!c || isVirtual(c)) return;
@@ -387,14 +414,22 @@
         h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmSheet(c, "delete"); } }, ic("trash"), "Excluir conversa")));
     } });
   }
+  function confirmForever(c) {
+    openSheet({ key: "chatmenu-forever", title: "Apagar para sempre?", sub: chatTitle(c), back: function () { confirmSheet(c, "delete"); }, render: function (body) {
+      body.appendChild(h("p", { class: "confirm-text" }, "Isto NÃO tem volta. Somem todas as mensagens, notas internas, áudios, fotos e arquivos desta conversa, para você e para a equipe. O lead e o registro do anúncio de origem continuam no CRM."));
+      var go = h("button", { class: "btn btn-block btn-danger", type: "button", onclick: function () { deleteForever(c.id, go); } }, "Sim, apagar para sempre");
+      body.appendChild(h("div", { class: "sheet-section" }, go, h("button", { class: "btn btn-block", type: "button", onclick: function () { confirmSheet(c, "delete"); } }, "Voltar")));
+    } });
+  }
   function confirmSheet(c, what) {
     var del = what === "delete";
     openSheet({ key: "chatmenu-" + what, title: del ? "Excluir esta conversa?" : "Bloquear este contato?", sub: chatTitle(c), back: function () { openChatMenu(); }, render: function (body) {
       body.appendChild(h("p", { class: "confirm-text" }, del
-        ? "Ela some da sua lista e da dos colegas. O histórico fica guardado no CRM e, se o cliente escrever de novo, a conversa volta."
+        ? "Ela some da sua lista e da dos colegas. O histórico fica guardado no CRM e, se o cliente escrever de novo, a conversa volta." + (S.caps.deleteForever ? " Como ADM, você também pode apagar de vez." : "")
         : "Ninguém da equipe consegue responder nem mandar modelo para este contato. O que ele escrever continua sendo guardado, mas sem aviso. Você pode desbloquear quando quiser."));
       body.appendChild(h("div", { class: "sheet-section" },
         h("button", { class: "btn btn-block " + (del ? "btn-danger" : "btn-primary"), type: "button", onclick: function () { if (del) deleteConv(c.id); else { closeSheet(); setBlocked(c.id, true); } } }, del ? "Excluir conversa" : "Bloquear contato"),
+        del && S.caps.deleteForever ? h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmForever(c); } }, ic("trash"), "Excluir definitivamente…") : null,
         h("button", { class: "btn btn-block", type: "button", onclick: function () { openChatMenu(); } }, "Cancelar")));
     } });
   }
