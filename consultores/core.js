@@ -150,6 +150,10 @@
     upload_falhou: "Não consegui subir o arquivo. Confira a conexão e tente de novo.",
     rede: "Sem conexão agora. Sua mensagem continua escrita aqui; tente de novo.",
     envio_recusado: "A Meta não aceitou o envio. Tente de novo; se continuar, avise a gestão.",
+    mensagem_do_cliente: "O que o cliente escreveu não pode ser apagado.",
+    sem_permissao: "Só quem enviou a mensagem (ou o ADM) pode apagá-la.",
+    enviando_agora: "Esta mensagem ainda está sendo enviada. Espere um instante e tente de novo.",
+    mensagem_inexistente: "Não achei esta mensagem. Atualize a tela.",
     erro_interno: "Não consegui enviar agora. Tente de novo."
   };
   function erroEnvio(codigo) {
@@ -293,6 +297,13 @@
       out.push({ type: "msg", msg: m });
     });
     return out;
+  }
+  /* mensagem apagada (só some do CRM; o cliente continua vendo no WhatsApp dele) */
+  function isDeletedMsg(m) { return !!(m && m.deleted_at); }
+  /* quem pode apagar: o autor da mensagem da equipe (ou da nota) e o ADM; o que o cliente escreveu nunca */
+  function canDeleteMsg(m, meId, role) {
+    if (!m || m.deleted_at || (m.direction !== "out" && m.direction !== "note")) return false;
+    return role === "ADM" || (!!meId && m.sent_by === meId);
   }
   var STATUS_LABEL = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou", queued: "na fila" };
   function tickFor(m) {
@@ -531,7 +542,7 @@
     leadDigits: leadDigits, fillTemplate: fillTemplate, templateParamsOk: templateParamsOk, cleanTemplateParam: cleanTemplateParam, waLink: waLink, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
     dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
     isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, isBlocked: isBlocked, convOwnerId: convOwnerId,
-    convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor,
+    convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor, isDeletedMsg: isDeletedMsg, canDeleteMsg: canDeleteMsg,
     autoTitle: autoTitle, quickLabel: quickLabel, validateQuick: validateQuick, canEditQuick: canEditQuick, groupQuick: groupQuick,
     followupBucket: followupBucket, groupFollowups: groupFollowups, combineDateTime: combineDateTime, followupPresets: followupPresets,
     toLocalInputs: toLocalInputs, leadSearchFilter: leadSearchFilter,

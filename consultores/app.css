@@ -506,3 +506,13 @@ body.chat-open .toast { bottom: calc(150px + var(--sab)); }
 .swipe-act.del { background: var(--red); }
 .li-pin { display: inline-flex; margin-left: 5px; color: var(--muted); vertical-align: -2px; transform: rotate(35deg); }
 .li-pin .ic { width: 13px; height: 13px; }
+
+/* apagar mensagem enviada */
+.bubble, .note-msg { position: relative; }
+.msg-menu { position: absolute; top: 3px; right: 3px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; opacity: .75; min-height: 0; }
+.msg-menu .ic { width: 15px; height: 15px; }
+.msg-menu:hover, .msg-menu:focus-visible { opacity: 1; background: rgba(0, 0, 0, .07); }
+.bubble.out .sender { padding-right: 22px; }
+.note-msg small { padding-right: 22px; }
+.bubble.gone, .note-msg.gone { display: flex; align-items: center; gap: 6px; color: var(--muted); font-style: italic; font-size: 13px; background: transparent; border: 1px dashed var(--line); box-shadow: none; }
+.bubble.gone .ic, .note-msg.gone .ic { width: 14px; height: 14px; flex: none; }

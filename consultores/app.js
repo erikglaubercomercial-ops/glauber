@@ -318,11 +318,26 @@
 
   /* ---------------- mensagens ---------------- */
   function msgSender(m) { return nameOf(m.sent_by, "Peregrinos"); }
+  function msgMenuBtn(m) {
+    if (!C.canDeleteMsg(m, S.me.id, S.caps.role)) return null;
+    return h("button", { type: "button", class: "msg-menu", "aria-label": "Opções da mensagem", onclick: function (e) { e.stopPropagation(); openMsgMenu(m); } }, ic("down"));
+  }
   function bubble(m) {
     var when = C.fmtClock(m.created_at);
-    if (m.direction === "note") return h("div", { class: "note-msg" }, h("small", null, "Nota interna · " + nameOf(m.sent_by, "equipe") + " · " + when), m.body);
+    if (C.isDeletedMsg(m)) {
+      var gone = m.direction === "note" ? "Nota apagada" : "Mensagem apagada";
+      return h("div", { class: m.direction === "note" ? "note-msg gone" : "bubble gone " + (m.direction === "out" ? "out" : "in") }, ic("ban"), gone + " · " + when);
+    }
+    var el = bubbleLive(m), can = C.canDeleteMsg(m, S.me.id, S.caps.role);
+    if (can) el.addEventListener("contextmenu", function (e) { e.preventDefault(); openMsgMenu(m); });
+    return el;
+  }
+  function bubbleLive(m) {
+    var when = C.fmtClock(m.created_at);
+    if (m.direction === "note") return h("div", { class: "note-msg" }, msgMenuBtn(m), h("small", null, "Nota interna · " + nameOf(m.sent_by, "equipe") + " · " + when), m.body);
     var out = m.direction === "out", tk = C.tickFor(m);
     return h("div", { class: "bubble " + (out ? "out" : "in") },
+      msgMenuBtn(m),
       out ? h("span", { class: "sender" }, msgSender(m) + " · Peregrinos") : null,
       m.media_path ? mediaBlock(m) : (m.body || "[" + (m.msg_type || "mensagem") + "]"),
       h("span", { class: "meta" }, when, tk.mark ? h("span", { class: tk.read ? "read" : tk.failed ? "failed" : "", title: tk.label, "aria-label": tk.label }, tk.mark) : null));
@@ -345,11 +360,11 @@
   function refreshMessages(initial) {
     var id = S.chat.id, tok = S.chat.token; if (!id) return Promise.resolve();
     if (String(id).indexOf("lead:") === 0) { S.chat.msgs = []; S.chat.loaded = true; S.chat.error = false; if (initial) renderMessages(true); return Promise.resolve(); }
-    return must(supabase.from("wa_messages").select("id,direction,body,msg_type,status,sent_by,created_at,media_path,media_mime,media_name,media_size").eq("conversation_id", id)
+    return must(supabase.from("wa_messages").select("id,direction,body,msg_type,status,sent_by,created_at,media_path,media_mime,media_name,media_size,deleted_at").eq("conversation_id", id)
       .order("created_at", { ascending: false }).limit(MSG_LIMIT), "mensagens").then(function (rows) {
       if (S.chat.token !== tok) return;
       rows = (rows || []).slice().reverse();
-      var sig = rows.map(function (m) { return m.id + m.status + (m.media_path ? "m" : ""); }).join("|"), grew = rows.length > S.chat.msgs.length;
+      var sig = rows.map(function (m) { return m.id + m.status + (m.deleted_at ? "x" : "") + (m.media_path ? "m" : ""); }).join("|"), grew = rows.length > S.chat.msgs.length;
       S.chat.loaded = true; S.chat.error = false;
       if (initial || sig !== S.chat.sig) {
         S.chat.msgs = rows; S.chat.sig = sig; renderMessages(initial, grew);
@@ -423,6 +438,37 @@
     Promise.resolve(supabase.rpc(rpcName, args)).then(function (r) { if (r && r.error) throw fail(key, r.error); }).catch(function (e) {
       if (was) map[id] = true; else delete map[id];
       renderConvChips(); renderConvList(); updateBadges(); actionFail(key, e);
+    });
+  }
+  /* ---- apagar mensagem enviada (só no CRM; a Meta não deixa apagar para o cliente) ---- */
+  function openMsgMenu(m) {
+    openSheet({ key: "msgmenu", title: "Mensagem", sub: m.direction === "note" ? "Nota interna" : "Enviada por " + msgSender(m), render: function (body) {
+      body.appendChild(h("div", { class: "sheet-section" },
+        h("button", { class: "btn btn-block menu-act danger", type: "button", onclick: function () { confirmDeleteMsg(m); } }, ic("trash"), m.direction === "note" ? "Apagar nota" : "Apagar mensagem")));
+    } });
+  }
+  function confirmDeleteMsg(m) {
+    var note = m.direction === "note";
+    openSheet({ key: "msgdel", title: note ? "Apagar esta nota?" : "Apagar esta mensagem?", sub: msgSender(m), back: function () { openMsgMenu(m); }, render: function (body) {
+      body.appendChild(h("p", { class: "confirm-text" }, note
+        ? "A nota some da conversa para toda a equipe."
+        : "Ela some da conversa aqui no CRM, para toda a equipe. O cliente continua vendo a mensagem no WhatsApp dele: a Meta não permite apagar para o cliente."));
+      body.appendChild(h("div", { class: "sheet-section" },
+        h("button", { class: "btn btn-block btn-danger", type: "button", onclick: function () { deleteMsg(m); } }, note ? "Apagar nota" : "Apagar mensagem"),
+        h("button", { class: "btn btn-block", type: "button", onclick: function () { openMsgMenu(m); } }, "Cancelar")));
+    } });
+  }
+  function deleteMsg(m) {
+    closeSheet();
+    var was = m.deleted_at;
+    m.deleted_at = new Date().toISOString(); S.chat.sig = ""; renderMessages(false, false);
+    Promise.resolve(supabase.rpc("wa_delete_message", { p_msg: m.id })).then(function (r) { if (r && r.error) throw fail("apagar", r.error); }).then(function () {
+      toast(m.direction === "note" ? "Nota apagada." : "Mensagem apagada.");
+      refreshConvs().catch(function () {});
+    }).catch(function (e) {
+      m.deleted_at = was || null; S.chat.sig = ""; renderMessages(false, false);
+      logErr("apagar mensagem", e); var raw = (e && ((e.detail && e.detail.message) || e.message)) || "", code = ["mensagem_do_cliente", "sem_permissao", "enviando_agora", "sem_acesso", "sem_login", "mensagem_inexistente"].filter(function (k) { return raw.indexOf(k) >= 0; })[0];
+      toast(code ? C.erroEnvio(code) : "Não consegui apagar. Confira a conexão e tente de novo.", { error: true });
     });
   }
   function setPinned(id, on) { setPref(id, "wa_set_pinned", "fixar", S.pins, on, "Conversa fixada no topo.", "Conversa desafixada."); }

@@ -416,4 +416,19 @@ t("filtros: arquivada só em Arquivadas; fixadas sobem para o topo (menos em Arq
   assert.deepStrictEqual(ids({ pins: { c: true }, arch: { c: true } }), ["a", "b", "arq"], "fixada e arquivada: arquivo vence");
 });
 
+t("apagar mensagem: só o autor ou o ADM, só mensagem da equipe e nota", () => {
+  const out = { direction: "out", sent_by: "eu" }, nota = { direction: "note", sent_by: "eu" }, cliente = { direction: "in", sent_by: null };
+  assert.strictEqual(C.canDeleteMsg(out, "eu", "Consultor"), true);
+  assert.strictEqual(C.canDeleteMsg(nota, "eu", "Consultor"), true);
+  assert.strictEqual(C.canDeleteMsg({ direction: "out", sent_by: "outro" }, "eu", "Consultor"), false, "de outra pessoa");
+  assert.strictEqual(C.canDeleteMsg({ direction: "out", sent_by: "outro" }, "eu", "Gerente"), false, "gerente não é autor");
+  assert.strictEqual(C.canDeleteMsg({ direction: "out", sent_by: "outro" }, "eu", "ADM"), true, "ADM apaga de qualquer um");
+  assert.strictEqual(C.canDeleteMsg(cliente, "eu", "ADM"), false, "o que o cliente escreveu não se apaga");
+  assert.strictEqual(C.canDeleteMsg({ ...out, deleted_at: "2026-12-17T10:00:00Z" }, "eu", "ADM"), false, "já apagada");
+  assert.strictEqual(C.canDeleteMsg(null, "eu", "ADM"), false);
+  assert.strictEqual(C.isDeletedMsg({ deleted_at: "2026-12-17T10:00:00Z" }), true);
+  assert.strictEqual(C.isDeletedMsg({ deleted_at: null }), false);
+  assert.ok(/Meta|cliente/.test(C.erroEnvio("mensagem_do_cliente")) && /ADM/.test(C.erroEnvio("sem_permissao")));
+});
+
 console.log(`\n${ok} testes passaram` + (process.exitCode ? " (com falhas)" : ""));

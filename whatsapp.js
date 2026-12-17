@@ -51,6 +51,7 @@ function waBubbles(msgs, days) {
   }).join("");
 }
 function waBubble(m, when) {
+    if (m.deleted_at) return `<div class="${m.direction === "note" ? "wa-note" : "wa-b " + (m.direction === "out" ? "out" : "in")}" style="opacity:.6"><span class="wa-body"><i>🚫 ${m.direction === "note" ? "Nota apagada" : "Mensagem apagada"}</i></span><small>${when}</small></div>`;
     if (m.direction === "note") return `<div class="wa-note"><small>Nota interna · ${waEsc((waUser(m.sent_by) || {}).name || "equipe")} · ${when}</small>${waEsc(m.body)}</div>`;
     const who = m.direction === "out" ? ` · ${waEsc((waUser(m.sent_by) || {}).name || "equipe")}` : "";
     const tick = m.direction === "out" ? ({ sent: " ✓", delivered: " ✓✓", read: " ✓✓", failed: " ⚠" }[m.status] || "") : "";
