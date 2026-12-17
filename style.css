@@ -2760,6 +2760,7 @@ body > .public-page { width: 100%; min-width: 0; }
 .cq-table td.it b { color: var(--primary-deep); display: block; }
 .cq-table td.it small { color: var(--text-muted); font-size: 11.5px; }
 .cq-table tr.sub td { background: #f7f9fc; color: #5c6b7d; font-size: 11.5px; padding: 4px 10px 4px 26px; border-bottom: none; }
+.cq-table tr.sub-vazio td { font-style: italic; color: #9a6b2f; background: #fff8ec; }
 .cq-table tr.new td { animation: cqflash 1.2s ease; }
 @keyframes cqflash { from { background: #fff3d6; } to { background: transparent; } }
 .cq-qty { display: inline-flex; align-items: center; gap: 4px; }

@@ -5301,7 +5301,11 @@ function quoteRenderSheet() {
         <td class="c">${p.qtdFixa ? 1 : `<span class="cq-qty"><button type="button" data-qs="dec" data-id="${p.id}" aria-label="Diminuir">−</button><input type="number" min="1" step="1" value="${qtd}" data-qs="qty" data-id="${p.id}" aria-label="Quantidade"><button type="button" data-qs="inc" data-id="${p.id}" aria-label="Aumentar">+</button></span>`}</td>
         <td class="r">${currency(p.preco)}</td><td class="r"><b>${currency(tot)}</b></td>
         <td><button type="button" class="cq-x" data-qs="rm" data-id="${p.id}" title="Remover da cotação">×</button></td></tr>`;
-      if (quoteShowSubs) (p.subs || []).forEach(sb => { h += `<tr class="sub"><td colspan="3">↳ ${escapeHtml(sb.nome)}</td><td class="r">${sb.valor ? currency(sb.valor) : ""}</td><td></td></tr>`; });
+      if (quoteShowSubs) {
+        (p.subs || []).forEach(sb => { h += `<tr class="sub"><td colspan="3">↳ ${escapeHtml(sb.nome)}</td><td class="r">${sb.valor ? currency(sb.valor) : ""}</td><td></td></tr>`; });
+        /* curso de escola sem subitens cadastrados: avisa em vez de deixar o espaço em branco */
+        if (!(p.subs || []).length && quoteSchoolName(p) && p.turno) h += `<tr class="sub sub-vazio"><td colspan="5">↳ Este produto ainda não tem subitens cadastrados (o ADM preenche em Produtos).</td></tr>`;
+      }
     });
     const sub = quoteSubtotal(), desc = quoteDescontoAplicado(), ent = quoteEntradaAplicado();
     const lim = quoteDescontoMax();
