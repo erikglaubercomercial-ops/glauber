@@ -671,10 +671,20 @@ document.getElementById("proposal-upload-signed").addEventListener("click", () =
   nota.textContent = c.copiaClientePath ? t("contracts.paperUseClientFile").replace("{d}", proposalDiaBr(c.copiaClienteEm)) : "";
   nota.style.display = c.copiaClientePath ? "" : "none";
   document.getElementById("proposal-signed-file").value = "";
+  /* sem arquivo: só o ADM (é o que dispara venda e comissão); precisa de motivo */
+  document.getElementById("proposal-signed-nofile-box").style.display = session && session.role === "ADM" ? "" : "none";
+  document.getElementById("proposal-signed-nofile").checked = false;
+  document.getElementById("proposal-signed-reason").value = "";
+  document.getElementById("proposal-signed-reason-row").style.display = "none";
   document.getElementById("proposal-signed-confirm").disabled = false;
   document.getElementById("proposal-signed-confirm").textContent = t("contracts.paperConfirm");
   proposalSignedSetError("");
   proposalSignedBackdrop.classList.add("open");
+});
+
+document.getElementById("proposal-signed-nofile").addEventListener("change", e => {
+  document.getElementById("proposal-signed-reason-row").style.display = e.target.checked ? "" : "none";
+  if (e.target.checked) document.getElementById("proposal-signed-file").value = "";
 });
 
 document.getElementById("proposal-signed-confirm").addEventListener("click", async () => {
@@ -683,8 +693,11 @@ document.getElementById("proposal-signed-confirm").addEventListener("click", asy
   const file = document.getElementById("proposal-signed-file").files[0];
   const dia = document.getElementById("proposal-signed-date").value;
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  const usaArquivoDoCliente = !file && !!c.copiaClientePath;
-  if (!file && !usaArquivoDoCliente) { proposalSignedSetError(t("contracts.paperFileRequired")); return; }
+  const semArquivo = document.getElementById("proposal-signed-nofile").checked && session && session.role === "ADM";
+  const motivo = document.getElementById("proposal-signed-reason").value.trim();
+  const usaArquivoDoCliente = !file && !semArquivo && !!c.copiaClientePath;
+  if (semArquivo && !motivo) { proposalSignedSetError(t("contracts.paperNoFileReasonRequired")); return; }
+  if (!file && !usaArquivoDoCliente && !semArquivo) { proposalSignedSetError(t("contracts.paperFileRequired")); return; }
   const tipoOk = !file || file.type === "application/pdf" || /^image\//.test(file.type) || /\.(pdf|jpe?g|png|heic|webp)$/i.test(file.name);
   if (!tipoOk || (file && file.size > 15 * 1024 * 1024)) { proposalSignedSetError(t("contracts.paperFileBad")); return; }
   if (!dia || dia > hoje) { proposalSignedSetError(t("contracts.paperDateRequired")); return; }
@@ -693,8 +706,8 @@ document.getElementById("proposal-signed-confirm").addEventListener("click", asy
   btn.disabled = true; btn.textContent = t("contracts.paperSending");
   proposalSignedSetError("");
   const ext = file ? ((file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf").slice(0, 5) : "";
-  const path = usaArquivoDoCliente ? c.copiaClientePath : `${c.id}/assinado-${Date.now()}.${ext}`;
-  if (!usaArquivoDoCliente) {
+  const path = semArquivo ? null : usaArquivoDoCliente ? c.copiaClientePath : `${c.id}/assinado-${Date.now()}.${ext}`;
+  if (!usaArquivoDoCliente && !semArquivo) {
     const up = await supabase.storage.from("contract-pdfs").upload(path, file, { contentType: file.type || undefined, upsert: false });
     if (up.error) {
       console.error("Erro ao enviar o contrato assinado:", up.error);
@@ -704,13 +717,13 @@ document.getElementById("proposal-signed-confirm").addEventListener("click", asy
     }
   }
   const quote = c.quoteId ? quotes.find(q => q.id === c.quoteId) : null;
-  const { error } = await supabase.rpc("register_manual_signature", { p_contract_id: c.id, p_pdf_path: path, p_signed_on: dia, p_dados: proposalDadosEfetivos(c, quote) });
+  const { error } = await supabase.rpc("register_manual_signature", { p_contract_id: c.id, p_pdf_path: path, p_signed_on: dia, p_dados: semArquivo ? { ...proposalDadosEfetivos(c, quote), motivo_sem_arquivo: motivo } : proposalDadosEfetivos(c, quote) });
   if (error) {
     console.error("Erro ao registrar a assinatura em papel:", error);
-    if (!usaArquivoDoCliente) await supabase.storage.from("contract-pdfs").remove([path]);   /* não deixa o arquivo solto (o do cliente fica) */
+    if (!usaArquivoDoCliente && !semArquivo) await supabase.storage.from("contract-pdfs").remove([path]);   /* não deixa o arquivo solto (o do cliente fica) */
     btn.disabled = false; btn.textContent = t("contracts.paperConfirm");
     const msg = String(error.message || "");
-    proposalSignedSetError(msg.includes("sem_permissao") ? t("contracts.paperNoPermission")
+    proposalSignedSetError(msg.includes("motivo_obrigatorio") ? t("contracts.paperNoFileReasonRequired") : msg.includes("sem_permissao") ? t("contracts.paperNoPermission")
       : msg.includes("contrato_indisponivel") ? t("contracts.paperUnavailable")
       : msg.includes("data_invalida") ? t("contracts.paperDateRequired") : t("contracts.paperSaveError"));
     return;
