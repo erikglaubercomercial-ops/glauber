@@ -3702,25 +3702,61 @@ function buildContractPublicUrl(token) {
 
 function getFilteredContracts() {
   const status = document.getElementById("contract-filter-status").value;
-  return contracts.filter(c => !status || c.status === status);
+  const month = document.getElementById("contract-filter-month").value;          /* "AAAA-MM" */
+  const consId = document.getElementById("contract-filter-consultor").value;
+  const term = (document.getElementById("contract-filter-search").value || "").trim().toLowerCase();
+  const digits = term.replace(/\D/g, "");
+  return contracts.filter(c => {
+    if (status && c.status !== status) return false;
+    const lead = c.leadId ? leads.find(l => l.id === c.leadId) : null;
+    if (month) {
+      const d = c.createdAt ? new Date(c.createdAt) : null;
+      if (!d || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` !== month) return false;
+    }
+    if (consId) {
+      if (consId === "__none" ? (lead && lead.consultorId) : !(lead && lead.consultorId === consId)) return false;
+    }
+    if (term) {
+      const hay = [c.numero, c.title, lead && lead.name, lead && lead.email].join(" ").toLowerCase();
+      const ph = lead && lead.phone ? String(lead.phone).replace(/\D/g, "") : "";
+      if (!hay.includes(term) && !(digits.length >= 4 && ph.includes(digits))) return false;
+    }
+    return true;
+  });
+}
+function renderContractsFilterOptions() {
+  const sel = document.getElementById("contract-filter-consultor");
+  const cur = sel.value;
+  const cons = users.filter(u => isSellRole(u.role) && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
+  sel.innerHTML = `<option value="">Consultor (todos)</option>` + cons.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("") + `<option value="__none">Sem consultor</option>`;
+  sel.value = cur;
 }
 document.getElementById("contract-filter-status").addEventListener("change", renderContractsList);
+document.getElementById("contract-filter-month").addEventListener("change", renderContractsList);
+document.getElementById("contract-filter-consultor").addEventListener("change", renderContractsList);
+document.getElementById("contract-filter-search").addEventListener("input", renderContractsList);
 document.getElementById("contract-filter-clear").addEventListener("click", () => {
   document.getElementById("contract-filter-status").value = "";
+  document.getElementById("contract-filter-month").value = "";
+  document.getElementById("contract-filter-consultor").value = "";
+  document.getElementById("contract-filter-search").value = "";
   renderContractsList();
 });
 
 function renderContractsList() {
+  renderContractsFilterOptions();
   const filtered = getFilteredContracts();
   const tbody = document.getElementById("contracts-tbody");
   document.getElementById("contracts-empty").style.display = filtered.length === 0 ? "block" : "none";
   tbody.innerHTML = filtered.map(c => {
     const lead = c.leadId ? leads.find(l => l.id === c.leadId) : null;
+    const cons = lead && lead.consultorId ? users.find(u => u.id === lead.consultorId) : null;
     return `
       <tr data-id="${c.id}">
         <td class="cell-muted">${escapeHtml(c.numero || "—")}</td>
         <td class="cell-primary">${leadLink(c.leadId, lead ? lead.name : "—")}</td>
         <td class="cell-muted">${escapeHtml(c.title)}</td>
+        <td class="cell-muted">${cons ? escapeHtml(cons.name) : "—"}</td>
         <td class="cell-muted">${currency(c.value)}</td>
         <td><span class="badge ${CONTRACT_STATUS_BADGE[c.status] || "badge-neutral"}">${escapeHtml(statusLabel(c.status))}</span></td>
         <td class="cell-actions">›</td>

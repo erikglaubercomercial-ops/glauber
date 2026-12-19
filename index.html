@@ -635,6 +635,11 @@
             </div>
           </div>
           <div class="filter-bar">
+            <div class="enr-lead-search-wrap filter-lead-search">
+              <input type="text" id="contract-filter-search" placeholder="Buscar por nome, e-mail, telefone ou nº" autocomplete="off">
+            </div>
+            <input type="month" id="contract-filter-month" title="Mês de criação do contrato">
+            <select id="contract-filter-consultor"><option value="">Consultor (todos)</option></select>
             <select id="contract-filter-status">
               <option value="" data-i18n="common.statusAll">Status (todos)</option>
               <option value="Rascunho" data-i18n="status.rascunho">Rascunho</option>
@@ -646,7 +651,7 @@
           </div>
           <table class="data-table data-table-list">
             <thead>
-              <tr><th data-i18n="contracts.number">Nº</th><th data-i18n="common.lead">Lead</th><th data-i18n="common.titleField">Título</th><th data-i18n="common.value">Valor</th><th data-i18n="common.status">Status</th><th></th></tr>
+              <tr><th data-i18n="contracts.number">Nº</th><th data-i18n="common.lead">Lead</th><th data-i18n="common.titleField">Título</th><th>Consultor</th><th data-i18n="common.value">Valor</th><th data-i18n="common.status">Status</th><th></th></tr>
             </thead>
             <tbody id="contracts-tbody"></tbody>
           </table>
@@ -3421,7 +3426,7 @@
   <script src="comparativo.js?v=1796260000"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1797675088"></script>
+  <script src="script.js?v=1797677887"></script>
   <script src="tabelas-rolagem.js?v=1797100000"></script>
   <script src="contratos-proposta.js?v=1797621008"></script>
   <script src="ficha-cliente.js?v=1796929349"></script>
