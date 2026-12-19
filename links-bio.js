@@ -105,8 +105,9 @@ function bioRenderHeroBlock() {
 function bioRenderEditor(body) {
   const p = bioPage;
   body.innerHTML = `<div class="bio-admin">
-    <div>
-      <h3>Endereço da página</h3>
+    <div class="bio-col">
+      <section class="bio-card">
+      <h3><i>1</i>Endereço da página</h3>
       <div class="bio-addr"><span>${bioEsc(bioBase())}</span><input type="text" id="bio-slug" maxlength="30" value="${bioEsc(p.slug)}" autocomplete="off"></div>
       <div class="bio-pub" id="bio-pub"></div>
       <div class="bio-actions">
@@ -115,10 +116,14 @@ function bioRenderEditor(body) {
         <span class="bio-stats" id="bio-stats"></span>
       </div>
 
-      <h3>Fundo</h3>
+      </section>
+      <section class="bio-card">
+      <h3><i>2</i>Fundo</h3>
       <div class="bio-themes">${BIO_THEMES.map(t => `<button type="button" class="bio-theme-opt ${p.theme === t.id ? "active" : ""}" data-theme="${t.id}"><div class="bio-theme-sw bio-sw-${t.id}"></div>${bioEsc(t.name)}</button>`).join("")}</div>
 
-      <h3>Perfil</h3>
+      </section>
+      <section class="bio-card">
+      <h3><i>3</i>Perfil</h3>
       <label><span>Título</span><input type="text" data-pf="title" maxlength="80" value="${bioEsc(p.title)}"></label>
       <label><span>Frase abaixo do título</span><input type="text" data-pf="subtitle" maxlength="120" value="${bioEsc(p.subtitle)}"></label>
       <div class="grid-2">
@@ -127,15 +132,20 @@ function bioRenderEditor(body) {
       </div>
       <p class="muted-note">Os ícones de Instagram e WhatsApp só aparecem no topo se você preencher.</p>
 
-      <h3>Cartão de destaque</h3>
+      </section>
+      <section class="bio-card">
+      <h3><i>4</i>Cartão de destaque</h3>
       <div id="bio-hero-box"></div>
 
-      <h3>Seus links</h3>
+      </section>
+      <section class="bio-card">
+      <h3><i>5</i>Seus links</h3>
       <div id="bio-links-list"></div>
       <div class="bio-actions"><button type="button" class="btn btn-primary btn-sm" id="bio-add">+ Adicionar link</button><span class="bio-saved" id="bio-saved"></span></div>
+      </section>
     </div>
     <div class="bio-phone-wrap">
-      <p class="muted-note" style="text-align:center;margin:0 0 8px;">Prévia — é assim que fica no celular</p>
+      <p class="bio-phone-cap"><span class="bio-live"></span>Prévia ao vivo · assim fica no celular</p>
       <div class="bio-phone" id="bio-phone"></div>
     </div>
   </div>`;
