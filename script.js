@@ -3730,6 +3730,22 @@ function renderContractsFilterOptions() {
   const cons = users.filter(u => isSellRole(u.role) && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = `<option value="">Consultor (todos)</option>` + cons.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("") + `<option value="__none">Sem consultor</option>`;
   sel.value = cur;
+  /* Mês: só os meses que têm contrato, do mais recente ao mais antigo, escritos por extenso ("Novembro de 2026") */
+  const mSel = document.getElementById("contract-filter-month");
+  const mCur = mSel.value;
+  const meses = new Set();
+  contracts.forEach(c => {
+    const d = c.createdAt ? new Date(c.createdAt) : null;
+    if (d && !isNaN(d)) meses.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+  });
+  if (mCur) meses.add(mCur);
+  const nomeMes = ym => {
+    const [y, m] = ym.split("-").map(Number);
+    const n = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long" });
+    return `${n.charAt(0).toUpperCase()}${n.slice(1)} de ${y}`;
+  };
+  mSel.innerHTML = `<option value="">Mês (todos)</option>` + [...meses].sort().reverse().map(ym => `<option value="${ym}">${nomeMes(ym)}</option>`).join("");
+  mSel.value = mCur;
 }
 document.getElementById("contract-filter-status").addEventListener("change", renderContractsList);
 document.getElementById("contract-filter-month").addEventListener("change", renderContractsList);
