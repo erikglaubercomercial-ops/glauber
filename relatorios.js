@@ -330,7 +330,14 @@
   function contagensDoCampo(campo) {
     const m = new Map();
     linhasBase().forEach(r => { const x = r[campo]; const k = x === null || x === undefined || x === "" ? "(vazio)" : String(x); m.set(k, (m.get(k) || 0) + 1); });
-    const ks = RM().opcoesDoCampo(linhasBase(), campo);
+    let ks = RM().opcoesDoCampo(linhasBase(), campo);
+    /* consultor/gerente: quem está inativo não aparece nas opções do filtro (as linhas antigas continuam nos totais) */
+    if (campo === "consultor" || campo === "gerente") {
+      const lista = typeof users !== "undefined" ? users : [];
+      const ativos = new Set(lista.filter(u => u.active !== false).map(u => u.name));
+      const inativos = new Set(lista.filter(u => u.active === false && !ativos.has(u.name)).map(u => u.name));
+      ks = ks.filter(k => !inativos.has(k));
+    }
     return ks.map(k => [k, m.get(k) || 0]);
   }
   function msListaHtml(i) {

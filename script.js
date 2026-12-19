@@ -897,6 +897,12 @@ function dealConsultorId(deal) {
   return deal.consultorId || null;
 }
 
+/* usuário inativo não aparece em filtros nem listas (quem não está na lista de usuários conta como ativo) */
+function userIsActive(id) {
+  const u = users.find(x => x.id === id);
+  return !u || u.active !== false;
+}
+
 function renderPipelineFilterOptions() {
   const sel = document.getElementById("pipeline-filter-consultor");
   const current = sel.value;
@@ -905,7 +911,7 @@ function renderPipelineFilterOptions() {
     return;
   }
   sel.style.display = "";
-  const consultants = users.filter(u => isSellRole(u.role)).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const consultants = users.filter(u => isSellRole(u.role) && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = `<option value="">${t("pipeline.allConsultants")}</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   sel.value = current;
 }
@@ -2058,10 +2064,10 @@ function renderLeadFilterOptions() {
     if (isInfluencerSession()) {
       /* influenciador: só os consultores que atendem leads dele (e "Sem consultor", se houver lead ainda sem dono) */
       const donos = new Set(leads.filter(l => l.active !== false && l.consultorId).map(l => l.consultorId));
-      consultants = users.filter(u => donos.has(u.id)).slice().sort((a, b) => a.name.localeCompare(b.name));
+      consultants = users.filter(u => donos.has(u.id) && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
       if (leads.some(l => l.active !== false && !l.consultorId)) semConsultor = `<option value="__none">${escapeHtml(t("appt.noConsultor"))}</option>`;
     } else {
-      consultants = users.filter(u => isSellRole(u.role));
+      consultants = users.filter(u => isSellRole(u.role) && u.active !== false);
     }
     consultorSel.innerHTML = `<option value="">Consultor (todos)</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("") + semConsultor;
   }
@@ -2672,7 +2678,7 @@ function openAssignModal(leadIds) {
   if (!canDirectLeads()) return;   /* só ADM e Gerente atribuem consultor */
   assigningLeadIds = leadIds;
   assignSetMode(false);
-  const consultants = users.filter(u => isSellRole(u.role));
+  const consultants = users.filter(u => isSellRole(u.role) && u.active !== false);
   assignFieldConsultor.innerHTML = `<option value="">Sem consultor</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
 
   if (leadIds.length === 1) {
@@ -4040,7 +4046,7 @@ function isQuoteLost(q) { return q.status === "Recusada"; }
 function renderQuotesFilterOptions() {
   const sel = document.getElementById("quotes-filter-consultor");
   const current = sel.value;
-  const consultants = users.filter(u => isSellRole(u.role)).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const consultants = users.filter(u => isSellRole(u.role) && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = `<option value="">Todos os consultores</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   sel.value = current;
 }
@@ -6234,7 +6240,7 @@ function refreshFinOverviewFilterOptions() {
   const uniqSorted = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
   fill("fin-ov-origem", "Todas as origens", uniqSorted(facts.map(f => f.origem)).map(v => ({ value: v, label: v })));
   const cons = new Map();
-  facts.forEach(f => { if (f.consultorId) cons.set(f.consultorId, f.consultor); });
+  facts.forEach(f => { if (f.consultorId && userIsActive(f.consultorId)) cons.set(f.consultorId, f.consultor); });
   fill("fin-ov-consultor", "Todos os consultores", [...cons.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR")).map(([v, label]) => ({ value: v, label })));
   fill("fin-ov-escola", "Todas as escolas", uniqSorted(facts.map(f => f.escola)).map(v => ({ value: v, label: v })));
 }
@@ -8205,7 +8211,7 @@ function populateTransferFilters(students) {
   };
   fill("fin-transfers-school", "Todas as escolas", [...new Set(students.map(s => s.e.school).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => [v, v]));
   const cons = new Map();
-  students.forEach(s => { if (s.consultorId && s.consultor) cons.set(s.consultorId, s.consultor); });
+  students.forEach(s => { if (s.consultorId && s.consultor && userIsActive(s.consultorId)) cons.set(s.consultorId, s.consultor); });
   const items = [...cons.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   if (students.some(s => !s.consultorId)) items.push(["__none", "Sem consultor"]);
   fill("fin-transfers-consultor", "Todos os consultores", items);
@@ -9596,7 +9602,7 @@ const collabBtnDelete = document.getElementById("collab-btn-delete");
 function renderCollaboratorManagerOptions() {
   const sel = document.getElementById("collab-field-manager");
   const current = sel.value;
-  const managers = users.filter(u => u.role === "ADM" || u.role === "Gerente").slice().sort((a, b) => a.name.localeCompare(b.name));
+  const managers = users.filter(u => (u.role === "ADM" || u.role === "Gerente") && u.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
   sel.innerHTML = `<option value="">${t("team.noManagerSet")}</option>` + managers.map(u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join("");
   sel.value = current;
 }
@@ -10239,7 +10245,7 @@ function renderFormResponses() {
 
   /* transformar em lead e escolher/atribuir consultor: só ADM e Gerente (consultor não distribui lead) */
   const canConvert = hasModuleAccess(session.role, "leads") && canDirectLeads();
-  const consultants = users.filter(u => isSellRole(u.role));
+  const consultants = users.filter(u => isSellRole(u.role) && u.active !== false);
   const sourceField = form.fields.find(f => f.type === "source");
 
   thead.innerHTML = `<tr>
@@ -11706,9 +11712,12 @@ function renderRoleOptions() {
 
 function renderUsers() {
   usersTbody.innerHTML = "";
-  usersEmpty.style.display = users.length === 0 ? "block" : "none";
+  /* inativos ficam fora da lista; só aparecem se o ADM marcar "Mostrar inativos" (para poder reativar) */
+  const showInactive = !!(document.getElementById("users-show-inactive") || {}).checked;
+  const shownUsers = users.filter(u => showInactive || u.active !== false);
+  usersEmpty.style.display = shownUsers.length === 0 ? "block" : "none";
 
-  users.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(u => {
+  shownUsers.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(u => {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td class="cell-primary">${escapeHtml(u.name)}</td>
@@ -11871,6 +11880,7 @@ function openUserModal(id) {
 
 function closeUserModal() { userModalBackdrop.classList.remove("open"); }
 
+document.getElementById("users-show-inactive").addEventListener("change", () => renderUsers());
 document.getElementById("btn-new-user").addEventListener("click", () => {
   alert(t("users.createInfoAlert"));
 });
