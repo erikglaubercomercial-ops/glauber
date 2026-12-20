@@ -10300,6 +10300,9 @@ function renderFormResponses() {
   const consultants = users.filter(u => isSellRole(u.role) && u.active !== false);
   const sourceField = form.fields.find(f => f.type === "source");
 
+  /* resposta de quem já é lead (mesmo telefone ou e-mail): liga as duas pontas, para aparecer quem está atendendo */
+  linkSubmissionsToExistingLeads(form);
+
   thead.innerHTML = `<tr>
     <th class="cell-check"><input type="checkbox" id="fr-select-all"></th>
     ${form.fields.map(f => `<th>${escapeHtml(f.label)}</th>`).join("")}
@@ -10375,8 +10378,8 @@ function renderFormResponses() {
       btn.disabled = true;
       btn.textContent = t("forms.saving");
       const res = await convertSubmissionToLead(btn.dataset.submissionId, consultorSel.value || null, sourceSel.value);
-      if (res && res.duplicate) alert(`${t("lead.phoneAlreadyExists")} ${res.duplicate.name}.`);
-      if (res && !res.ok) renderFormResponses();
+      /* já era lead: a resposta foi ligada a ele (sem aviso), aparece o consultor que atende */
+      if (res && !res.ok && !res.duplicate) renderFormResponses();
     });
   });
   tbody.querySelectorAll(".fr-convert-cell select").forEach(sel => {
@@ -10538,6 +10541,23 @@ function buildLeadFromSubmission(form, submission) {
   };
 }
 
+/* acha o lead que já existe para esta resposta (telefone igual ou e-mail igual) */
+function findExistingLeadForSubmission(form, submission) {
+  const draft = buildLeadFromSubmission(form, submission);
+  const byPhone = findLeadWithSamePhone(draft);
+  if (byPhone) return byPhone;
+  const mail = String(draft.email || "").trim().toLowerCase();
+  return mail ? (leads.find(l => String(l.email || "").trim().toLowerCase() === mail) || null) : null;
+}
+function linkSubmissionsToExistingLeads(form) {
+  formSubmissions.filter(s => s.formId === form.id && !s.leadId).forEach(s => {
+    const lead = findExistingLeadForSubmission(form, s);
+    if (!lead) return;
+    s.leadId = lead.id;
+    if (canDirectLeads()) markSubmissionLeadRemote(s.id, lead.id);
+  });
+}
+
 async function convertSubmissionToLead(submissionId, consultorId, source) {
   if (!canDirectLeads()) return;
   const submission = formSubmissions.find(s => s.id === submissionId);
@@ -10549,7 +10569,14 @@ async function convertSubmissionToLead(submissionId, consultorId, source) {
   if (source) lead.source = source;
 
   const phoneDup = findLeadWithSamePhone(lead);
-  if (phoneDup) return { duplicate: phoneDup };
+  if (phoneDup) {
+    /* a pessoa já é lead: a resposta passa a apontar para ele (e mostra o consultor que atende) */
+    submission.leadId = phoneDup.id;
+    await markSubmissionLeadRemote(submission.id, phoneDup.id);
+    frPicks.delete(submission.id);
+    renderFormResponses();
+    return { duplicate: phoneDup };
+  }
 
   /* se o lead não gravar, a resposta continua pendente (não fica marcada como convertida para um lead que não existe) */
   if (!(await saveLeads([lead]))) return { failed: true };
