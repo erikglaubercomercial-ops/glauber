@@ -18,6 +18,9 @@ let pvTagLib = [];          /* etiquetas já usadas no quadro (cor + nome), reap
 const pvLS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
 let pvTagsTexto = pvLS("pv-tags-texto") === "1";   /* etiquetas como barras finas (padrão) ou com texto */
 let pvColapsadas = new Set((pvLS("pv-colapsadas") || "").split(",").filter(Boolean));
+let pvView = pvLS("pv-view") === "meses" ? "meses" : "etapas";   /* tela: colunas por etapa ou meses de chegada */
+let pvAno = new Date().getFullYear();
+const PV_MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 let pvQuery = "";           /* busca por nome do aluno (mesma ideia da busca do Pipeline de vendas) */
 
 const pvCanView = () => !!session && (["ADM", "Gerente", "Suporte"].includes(session.role) || isSocioSession());
@@ -116,7 +119,15 @@ function pvRender() {
   const q = pvQuery.toLowerCase();
   const visiveis = q ? alunos.filter(a => String(a.name || "").toLowerCase().includes(q)) : alunos;
 
-  if (!etapas.length) {
+  const meses = pvView === "meses";
+  document.getElementById("pv-board").hidden = meses;
+  document.getElementById("pv-months").hidden = !meses;
+  document.getElementById("pv-year").hidden = !meses;
+  document.querySelectorAll("[data-pv-act=setview]").forEach(b => b.classList.toggle("on", b.dataset.view === pvView));
+  document.getElementById("pv-new").style.display = pvCanEdit() && !meses ? "" : "none";
+  if (meses) {
+    pvRenderMonths(visiveis);
+  } else if (!etapas.length) {
     document.getElementById("pv-board").innerHTML = `<p class="muted-note">Nenhuma etapa cadastrada.</p>`;
   } else {
     document.getElementById("pv-board").innerHTML = etapas.map((e, i) => {
@@ -153,7 +164,34 @@ function pvGrupoRotulo(g, grupos) {
   return grupos.length > 1 ? `<div class="pv-grp">${escapeHtml(g.e.nome)}</div>` : "";
 }
 
-function pvCardHtml(a, e) {
+/* tela por mês: cada aluno fica no mês da chegada na Irlanda (mesmos cartões e mesma janela de checklist da tela por etapa) */
+function pvRenderMonths(visiveis) {
+  document.getElementById("pv-year-label").textContent = pvAno;
+  const porMes = Array.from({ length: 12 }, () => []);
+  const semData = [];
+  let outros = 0;
+  visiveis.forEach(a => {
+    const d = pvYmd(a.arrival_date);
+    if (!d) semData.push(a);
+    else if (d.getFullYear() === pvAno) porMes[d.getMonth()].push(a);
+    else outros++;
+  });
+  const porChegada = (x, y) => String(x.arrival_date || "").localeCompare(String(y.arrival_date || "")) || String(x.name).localeCompare(String(y.name));
+  const hoje = new Date();
+  const coluna = (titulo, lista, cor, extra) => `
+    <div class="column pv-list${extra || ""}" style="--stage-color:${cor}">
+      <div class="pv-list-head"><div class="pv-name">${escapeHtml(titulo)}</div><span class="pv-list-count">${lista.length}</span></div>
+      <div class="column-cards">${lista.sort(porChegada).map(a => pvCardHtml(a, pvData.etapas[pvEtapaIndex(a.etapa_id)], true)).join("")}</div>
+    </div>`;
+  document.getElementById("pv-months").innerHTML =
+    porMes.map((l, m) => coluna(PV_MESES[m], l, pvStageColor(m, 12), pvAno === hoje.getFullYear() && m === hoje.getMonth() ? " pv-mes-atual" : "")).join("") +
+    (semData.length ? coluna("Sem data de chegada", semData, "#8590a2") : "");
+  const note = document.getElementById("pv-note");
+  note.textContent = outros ? `${outros} aluno(s) com chegada em outro ano — use as setas para mudar de ano.`
+    : (pvCanEdit() ? "Cada aluno fica no mês da chegada na Irlanda. Clique no card para ver e marcar o checklist." : "Cada aluno fica no mês da chegada na Irlanda. Clique no card para ver o checklist.");
+}
+
+function pvCardHtml(a, e, porMes) {
   const cl = pvChecklist(a);
   const ckp = (a.checklists || []).flatMap(c => c.itens);
   const total = cl.total + ckp.length, feitos = cl.feitos + ckp.filter(i => i.feito).length;
@@ -164,7 +202,7 @@ function pvCardHtml(a, e) {
   const ico = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>`;
   const cal = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`;
   return `
-    <div class="card pv-card${pvSel === a.enrollment_id ? " sel" : ""}" data-pv-card="${a.enrollment_id}" draggable="${pvCanEdit() ? "true" : "false"}">
+    <div class="card pv-card${pvSel === a.enrollment_id ? " sel" : ""}" data-pv-card="${a.enrollment_id}" draggable="${pvCanEdit() && !porMes ? "true" : "false"}">
       <span class="pv-label"></span>
       ${(a.etiquetas || []).length ? `<div class="pv-etqs">${a.etiquetas.map(pvTagHtml).join("")}</div>` : ""}
       <div class="pv-card-title">${escapeHtml(a.name || "—")}</div>
@@ -172,6 +210,7 @@ function pvCardHtml(a, e) {
       <div class="pv-badges">
         ${total ? `<span class="pv-badge${completo ? " ok" : ""}" title="Itens concluídos">${ico}${feitos}/${total}</span>` : ""}
         ${a.prazo ? `<span class="pv-badge${pvDaysUntil(a.prazo) < 0 && !completo ? " bad" : ""}" title="Data do cartão">${cal}${pvDateBR(a.prazo).slice(0, 5)}</span>` : ""}
+        ${porMes && e ? `<span class="pv-badge" title="Etapa atual">${escapeHtml(e.nome)}</span>` : ""}
         ${chegada ? `<span class="pv-badge" title="Chegada${a.arrival_time ? " " + escapeHtml(String(a.arrival_time).slice(0, 5)) : ""}">${cal}${chegada}</span>` : ""}
         ${alerts.map(([k, txt]) => `<span class="pv-badge ${k === "d" ? "bad" : "warn"}">${escapeHtml(txt)}</span>`).join("")}
         ${(a.membros || []).length ? `<span class="pv-avs">${a.membros.map(id => pvAvatar(id)).join("")}</span>` : ""}
@@ -306,6 +345,10 @@ function pvRenderDetail() {
             <span class="${done ? "pv-done" : ""}" data-pv-rename="${it.id}"${canEdit ? ' title="Clique duas vezes para renomear"' : ""}>${escapeHtml(it.texto)}</span>
           </div>`;
         }).join("")).join("") : `<p class="muted-note" style="margin:0">Esta etapa ainda não tem itens. Edite a etapa para incluir.</p>`}
+        ${(() => {
+          const fut = idx < 0 ? [] : pvData.etapas.slice(idx + 1).filter(x => x.itens.length);
+          return fut.length ? `<div class="pv-tr-h">Próximas etapas <span class="pv-tr-k">(liberam quando o aluno chegar nelas)</span></div>` + fut.map(x => `<div class="pv-grp">${escapeHtml(x.nome)}</div>` + x.itens.map(it => `<div class="pv-it"><input type="checkbox" disabled><span>${escapeHtml(it.texto)}</span></div>`).join("")).join("") : "";
+        })()}
         ${(a.checklists || []).map(c => {
           const f = c.itens.filter(i => i.feito).length;
           return `<div class="pv-ck">
@@ -633,6 +676,16 @@ function pvBind() {
       pvRender();
       return;
     }
+    if (b && b.dataset.pvAct === "setview") {
+      pvView = b.dataset.view === "meses" ? "meses" : "etapas";
+      pvLS("pv-view", pvView);
+      pvSel = null; pvEdit = null;
+      const note = document.getElementById("pv-note");
+      note.textContent = pvCanEdit() ? "Marque os itens de cada aluno. Ao concluir todos os itens de uma etapa, o aluno avança para a próxima." : "Você pode acompanhar os alunos. Só ADM, Gerente e Suporte alteram.";
+      pvRender();
+      return;
+    }
+    if (b && b.dataset.pvAct === "ano") { pvAno += Number(b.dataset.d) || 0; pvRender(); return; }
     if (!b || !pvCanEdit()) return;
     const act = b.dataset.pvAct;
     if (act === "edit-step") pvOpenEdit(b.dataset.id);

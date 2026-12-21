@@ -4121,3 +4121,12 @@ html.pv-modal-open { overflow: hidden; }
 @media print { .barra-lateral { display: none; } }
 
 .users-show-inactive { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted, #6b7280); margin-left: auto; margin-right: 12px; cursor: pointer; }
+
+/* pós-venda: alternar entre etapas e meses de chegada */
+.pv-view-toggle { display: inline-flex; border: 1px solid var(--border, #d9deea); border-radius: 8px; overflow: hidden; background: var(--surface, #fff); }
+.pv-view-toggle button { border: 0; background: transparent; padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-muted, #6b7488); cursor: pointer; }
+.pv-view-toggle button + button { border-left: 1px solid var(--border, #d9deea); }
+.pv-view-toggle button.on { background: var(--primary, #2f6bb1); color: #fff; }
+.pv-year { display: inline-flex; align-items: center; gap: 8px; }
+.pv-year[hidden], .pv-months[hidden] { display: none; }
+.pv-list.pv-mes-atual .pv-list-head { box-shadow: inset 0 -3px 0 var(--stage-color); }

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PEREGRINOS</title>
-<link rel="stylesheet" href="style.css?v=1797675088">
+<link rel="stylesheet" href="style.css?v=1797851811">
 <script src="email-validator.js?v=1795950005" defer></script>
 <link rel="stylesheet" href="bio.css?v=1797675198">
 <link rel="stylesheet" href="regras-guias.css?v=1796985444">
@@ -1265,6 +1265,10 @@
         <div class="panel-header board-header">
           <h2>Pipeline pós-venda</h2>
           <div style="display:flex; gap:8px; align-items:center;">
+            <div class="pv-view-toggle" role="group" aria-label="Visualização">
+              <button type="button" data-pv-act="setview" data-view="etapas" class="on">Por etapa</button>
+              <button type="button" data-pv-act="setview" data-view="meses">Por mês de chegada</button>
+            </div>
             <span class="pv-count" id="pv-count"></span>
             <button type="button" class="btn btn-primary" id="pv-add-card" style="display:none;">+ Novo card</button>
             <button type="button" class="btn btn-ghost" id="pv-new" style="display:none;">+ Nova etapa</button>
@@ -1276,10 +1280,16 @@
               <svg class="enr-lead-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input type="text" id="pv-search-input" placeholder="Buscar aluno por nome" autocomplete="off">
             </div>
+            <div class="pv-year" id="pv-year" hidden>
+              <button type="button" class="btn btn-ghost btn-sm" data-pv-act="ano" data-d="-1" aria-label="Ano anterior">&#8249;</button>
+              <strong id="pv-year-label"></strong>
+              <button type="button" class="btn btn-ghost btn-sm" data-pv-act="ano" data-d="1" aria-label="Próximo ano">&#8250;</button>
+            </div>
             <span class="muted-note" id="pv-note" style="margin:0;"></span>
           </div>
         </div>
         <div class="board" id="pv-board"></div>
+        <div class="board pv-months" id="pv-months" hidden></div>
         <div class="pv-back" id="pv-back" hidden></div>
         <div class="panel pv-det" id="pv-det" hidden></div>
         <div class="panel pv-edit" id="pv-edit" hidden></div>
@@ -3444,7 +3454,7 @@
   <script src="whatsapp.js?v=1797446400"></script>
   <script src="links-bio.js?v=1797675198"></script>
   <script src="templates-email.js?v=1795000000"></script>
-  <script src="posvenda.js?v=1795820932"></script>
+  <script src="posvenda.js?v=1797851811"></script>
   <script src="catalogo-explorer.js?v=1794442137"></script>
   <script src="financeiro-dashboard.js?v=1796261000"></script>
   <script src="acomodacao-financeiro.js?v=1795950008"></script>
