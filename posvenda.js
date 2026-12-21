@@ -20,6 +20,7 @@ let pvTagsTexto = pvLS("pv-tags-texto") === "1";   /* etiquetas como barras fina
 let pvColapsadas = new Set((pvLS("pv-colapsadas") || "").split(",").filter(Boolean));
 let pvView = pvLS("pv-view") === "meses" ? "meses" : "etapas";   /* tela: colunas por etapa ou meses de chegada */
 let pvAno = new Date().getFullYear();
+let pvAnoManual = false;   /* até a pessoa mexer nas setas, o ano é o da próxima chegada */
 const PV_MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 let pvQuery = "";           /* busca por nome do aluno (mesma ideia da busca do Pipeline de vendas) */
 
@@ -166,6 +167,12 @@ function pvGrupoRotulo(g, grupos) {
 
 /* tela por mês: cada aluno fica no mês da chegada na Irlanda (mesmos cartões e mesma janela de checklist da tela por etapa) */
 function pvRenderMonths(visiveis) {
+  if (!pvAnoManual) {
+    const hoje0 = new Date(); hoje0.setHours(0, 0, 0, 0);
+    const prox = pvData.alunos.map(a => pvYmd(a.arrival_date)).filter(d => d && d >= hoje0).sort((x, y) => x - y)[0];
+    const ult = pvData.alunos.map(a => pvYmd(a.arrival_date)).filter(Boolean).sort((x, y) => y - x)[0];
+    pvAno = (prox || ult || hoje0).getFullYear();
+  }
   document.getElementById("pv-year-label").textContent = pvAno;
   const porMes = Array.from({ length: 12 }, () => []);
   const semData = [];
@@ -685,7 +692,7 @@ function pvBind() {
       pvRender();
       return;
     }
-    if (b && b.dataset.pvAct === "ano") { pvAno += Number(b.dataset.d) || 0; pvRender(); return; }
+    if (b && b.dataset.pvAct === "ano") { pvAnoManual = true; pvAno += Number(b.dataset.d) || 0; pvRender(); return; }
     if (!b || !pvCanEdit()) return;
     const act = b.dataset.pvAct;
     if (act === "edit-step") pvOpenEdit(b.dataset.id);
