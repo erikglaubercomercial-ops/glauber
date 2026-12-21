@@ -1924,21 +1924,25 @@ function refreshUnassignedAlerts() {
   if (currentView === "appacomp" && typeof apptState !== "undefined" && apptState.tab === "users" && apptState.users.data) apptRenderUsers();
 }
 let unassignedToastIds = [];
-function showUnassignedToast(fresh) {
+let unassignedToastKind = "lead";
+function showUnassignedToast(fresh, kind) {
+  unassignedToastKind = kind || "lead";
   let box = document.getElementById("lead-alert-toast");
   if (!box) {
     box = document.createElement("div");
     box.id = "lead-alert-toast";
     box.className = "lead-alert-toast";
     box.addEventListener("click", e => {
-      if (e.target.closest("[data-lat-assign]")) { box.classList.remove("show"); const ids = unassignedToastIds.filter(id => leads.some(l => l.id === id && !l.consultorId)); if (ids.length > 1) openAssignEachModal(ids); else openAssignModal(ids); }
+      if (e.target.closest("[data-lat-assign]")) { box.classList.remove("show"); if (unassignedToastKind === "form") { const sids = unassignedToastIds.filter(id => formSubmissions.some(x => x.id === id && !x.leadId)); if (sids.length) openAssignEachModal(sids, "form"); } else { const ids = unassignedToastIds.filter(id => leads.some(l => l.id === id && !l.consultorId)); if (ids.length > 1) openAssignEachModal(ids); else openAssignModal(ids); } }
       else if (e.target.closest("[data-lat-close]")) box.classList.remove("show");
     });
     document.body.appendChild(box);
   }
   unassignedToastIds = fresh.map(l => l.id);
   const names = fresh.slice(0, 3).map(l => l.name).join(", ") + (fresh.length > 3 ? ` +${fresh.length - 3}` : "");
-  const title = fresh.length === 1 ? t("alert.newUnassignedOne") : t("alert.newUnassignedMany").replace("{n}", fresh.length);
+  const title = unassignedToastKind === "form"
+    ? (fresh.length === 1 ? "1 nova resposta de formulário sem consultor" : `${fresh.length} novas respostas de formulário sem consultor`)
+    : (fresh.length === 1 ? t("alert.newUnassignedOne") : t("alert.newUnassignedMany").replace("{n}", fresh.length));
   box.innerHTML = `
     <span class="lat-icon">⚠</span>
     <div class="lat-body"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(names)}</span></div>
@@ -2645,6 +2649,7 @@ const assignFieldConsultor = document.getElementById("assign-field-consultor");
 const assignEachList = document.getElementById("assign-each-list");
 let assigningLeadIds = [];
 let assigningEach = false;
+let assigningEachKind = "lead";
 
 function assignSetMode(each) {
   assigningEach = each;
@@ -2655,18 +2660,29 @@ function assignSetMode(each) {
 }
 
 /* lista dos leads sem consultor, com um consultor para cada um (faixa da tela App · Acompanhamento) */
-function openAssignEachModal(leadIds) {
+function openAssignEachModal(leadIds, kind) {
   if (!canDirectLeads()) return;
+  assigningEachKind = kind || "lead";
   assigningLeadIds = leadIds;
   assignSetMode(true);
   const consultants = users.filter(u => isSellRole(u.role) && u.active !== false);
   const options = `<option value="">${escapeHtml(t("appt.noConsultor"))}</option>` + consultants.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   assignEachList.innerHTML = leadIds.map(id => {
-    const lead = leads.find(l => l.id === id);
+    let lead, origin = "";
+    if (assigningEachKind === "form") {
+      const sub = formSubmissions.find(x => x.id === id);
+      const form = sub && forms.find(f => f.id === sub.formId);
+      if (!sub || !form) return "";
+      lead = buildLeadFromSubmission(form, sub);
+      lead.id = sub.id;
+      origin = ` · ${submissionOrigin(form, sub)}`;
+    } else {
+      lead = leads.find(l => l.id === id);
+    }
     if (!lead) return "";
     const contact = [lead.phone, lead.email].filter(Boolean).join(" · ") || t("enr.noContact");
     return `<div class="assign-each-row">
-      <div class="assign-each-lead"><strong>${escapeHtml(lead.name)}</strong><small>${escapeHtml(contact)}</small></div>
+      <div class="assign-each-lead"><strong>${escapeHtml(lead.name)}</strong><small>${escapeHtml(contact + origin)}</small></div>
       <select data-assign-lead="${lead.id}" aria-label="${escapeHtml(lead.name)}">${options}</select>
     </div>`;
   }).join("");
@@ -2701,6 +2717,28 @@ assignModalBackdrop.addEventListener("click", e => { if (e.target === assignModa
 
 assignForm.addEventListener("submit", async e => {
   e.preventDefault();
+  if (assigningEach && assigningEachKind === "form") {
+    /* respostas de formulário: vira lead só quem teve consultor escolhido, com a origem do formulário */
+    const picks = [];
+    assignEachList.querySelectorAll("select[data-assign-lead]").forEach(sel => { if (sel.value) picks.push({ id: sel.dataset.assignLead, consultorId: sel.value }); });
+    if (!picks.length) { closeAssignModal(); return; }
+    const submit = assignForm.querySelector("button[type=submit]");
+    submit.disabled = true;
+    let failed = 0;
+    for (const pk of picks) {
+      const sub = formSubmissions.find(x => x.id === pk.id);
+      const form = sub && forms.find(f => f.id === sub.formId);
+      if (!sub || !form) continue;
+      const res = await convertSubmissionToLead(pk.id, pk.consultorId, submissionOrigin(form, sub), form);
+      if (res && res.failed) failed++;
+    }
+    submit.disabled = false;
+    if (!failed) closeAssignModal();
+    renderLeads();
+    if (typeof renderFormsList === "function") renderFormsList();
+    if (currentView === "formularios" && formResponsesFormId) renderFormResponses();
+    return;
+  }
   if (assigningEach) {
     /* quem ficou sem escolha não é alterado; se a gravação falhar, a lista continua aberta para tentar de novo */
     const changed = [];
@@ -3181,12 +3219,15 @@ async function refreshLeadsAndDeals() {
   if (document.querySelector(".modal-backdrop.open, .card.dragging")) return;
   autoRefreshBusy = true;
   try {
-    const [freshLeads, freshDeals, freshAgenda] = await Promise.all([loadLeads(), loadDeals(), loadAgendaItems()]);
+    const [freshLeads, freshDeals, freshAgenda, freshSubs] = await Promise.all([loadLeads(), loadDeals(), loadAgendaItems(), canDirectLeads() ? loadFormSubmissions() : Promise.resolve(null)]);
     /* erro de rede devolve [] — não troca a tela por uma lista vazia */
     if (!freshLeads.length && leads.length) return;
     if (document.querySelector(".modal-backdrop.open, .card.dragging")) return;
     const before = new Set(getUnassignedAppLeads().map(l => l.id));
+    const beforeSubs = new Set(getPendingSubmissions().map(x => x.id));
     leads = freshLeads;
+    if (freshSubs && (freshSubs.length || !formSubmissions.length)) formSubmissions = freshSubs;
+    const arrivedSubs = freshSubs ? getPendingSubmissions().filter(x => !beforeSubs.has(x.id)) : [];
     deals = freshDeals;
     agendaItems = freshAgenda;
     const arrived = canDirectLeads() ? getUnassignedAppLeads().filter(l => !before.has(l.id)) : [];
@@ -3198,6 +3239,7 @@ async function refreshLeadsAndDeals() {
     const dash = document.getElementById("view-dashboard");
     if (dash && dash.classList.contains("active")) renderDashboardView();
     if (arrived.length) showUnassignedToast(arrived);
+    else if (arrivedSubs.length) showUnassignedToast(arrivedSubs.map(x => { const f = forms.find(ff => ff.id === x.formId); return { id: x.id, name: buildLeadFromSubmission(f, x).name }; }), "form");
   } catch (err) {
     console.error("Erro ao atualizar leads/pipeline:", err);
   } finally {
@@ -10541,6 +10583,20 @@ function buildLeadFromSubmission(form, submission) {
   };
 }
 
+/* origem do lead que nasce de uma resposta: a do link/pergunta de origem; sem ela, o nome do formulário */
+function submissionOrigin(form, submission) {
+  const src = buildLeadFromSubmission(form, submission).source;
+  return src && src !== "Outro" ? src : `Formulário: ${form.title}`;
+}
+/* respostas ainda sem lead (e sem lead existente com o mesmo telefone/e-mail) */
+function getPendingSubmissions() {
+  return formSubmissions.filter(s => {
+    if (s.leadId) return false;
+    const form = forms.find(f => f.id === s.formId);
+    return form && !findExistingLeadForSubmission(form, s);
+  });
+}
+
 /* acha o lead que já existe para esta resposta (telefone igual ou e-mail igual) */
 function findExistingLeadForSubmission(form, submission) {
   const draft = buildLeadFromSubmission(form, submission);
@@ -10558,10 +10614,10 @@ function linkSubmissionsToExistingLeads(form) {
   });
 }
 
-async function convertSubmissionToLead(submissionId, consultorId, source) {
+async function convertSubmissionToLead(submissionId, consultorId, source, formArg) {
   if (!canDirectLeads()) return;
   const submission = formSubmissions.find(s => s.id === submissionId);
-  const form = forms.find(f => f.id === formResponsesFormId);
+  const form = formArg || forms.find(f => f.id === formResponsesFormId);
   if (!submission || !form) return;
 
   const lead = buildLeadFromSubmission(form, submission);
