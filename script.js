@@ -1931,7 +1931,7 @@ function showUnassignedToast(fresh) {
     box.id = "lead-alert-toast";
     box.className = "lead-alert-toast";
     box.addEventListener("click", e => {
-      if (e.target.closest("[data-lat-assign]")) { box.classList.remove("show"); openAssignModal(unassignedToastIds.filter(id => leads.some(l => l.id === id && !l.consultorId))); }
+      if (e.target.closest("[data-lat-assign]")) { box.classList.remove("show"); const ids = unassignedToastIds.filter(id => leads.some(l => l.id === id && !l.consultorId)); if (ids.length > 1) openAssignEachModal(ids); else openAssignModal(ids); }
       else if (e.target.closest("[data-lat-close]")) box.classList.remove("show");
     });
     document.body.appendChild(box);
