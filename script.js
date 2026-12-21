@@ -5221,7 +5221,8 @@ productBtnDelete.addEventListener("click", async () => {
 let quoteSelecionados = {};   /* id -> quantidade */
 
 function quoteAtivos() {
-  return catalog.filter(p => p.ativo);
+  /* o ADM enxerga também os itens ocultos para consultores (aparecem com a etiqueta "Oculto") */
+  return typeof cxIsAdmin === "function" && cxIsAdmin() ? catalog : catalog.filter(p => p.ativo);
 }
 
 /* o filtro por destino saiu: a navegação por pastas faz esse papel */
@@ -5235,7 +5236,7 @@ function quoteItemHtml(p, comCaminho) {
       <input type="checkbox" data-role="pick" data-id="${p.id}"${on ? " checked" : ""} aria-label="${escapeHtml(p.nome)}">
       <span class="body">
         ${comCaminho ? `<span class="cq-path">${escapeHtml(quotePathLabel(p))}</span>` : ""}
-        <span class="nm">${escapeHtml(p.nome)}</span>
+        <span class="nm">${escapeHtml(p.nome)}${p.ativo ? "" : ` <span class="prod-chip prod-chip-off">${t("products.hiddenTag")}</span>`}</span>
         ${p.detalhe ? `<span class="dt">${escapeHtml(p.detalhe)}</span>` : ""}
         ${p.qtdFixa ? "" : `<span class="q-qty"><label for="qq-${p.id}">Quantidade (${escapeHtml(p.unidade)}s):</label><input type="number" min="1" step="1" id="qq-${p.id}" data-role="qty" data-id="${p.id}" value="${qtd}"></span>`}
       </span>
