@@ -4748,7 +4748,7 @@ function openQuoteBuilder(id) {
   document.getElementById("q-validade").value = "";
   document.getElementById("q-obs").value = "";
   document.getElementById("q-busca").value = "";
-  quoteSelecionados = {};
+  quoteSelecionados = {}; quoteSubsOff = {};
   quoteDesconto = 0; quoteDescontoOriginal = 0; quoteEntrada = 0;
   quoteNavPath = [];
   document.querySelectorAll(".quote-form-body .err").forEach(el => el.classList.remove("err"));
@@ -4772,7 +4772,11 @@ function openQuoteBuilder(id) {
       document.getElementById("q-validade").value = q.validade || "";
       quoteAplicaLimiteValidade();
       document.getElementById("q-obs").value = q.observacoes || "";
-      (q.itemsDetail || []).forEach(l => { if (l.id) quoteSelecionados[l.id] = l.qtd || 1; });
+      (q.itemsDetail || []).forEach(l => {
+        if (!l.id) return;
+        quoteSelecionados[l.id] = l.qtd || 1;
+        if (Array.isArray(l.removidos) && l.removidos.length) quoteSubsOff[l.id] = l.removidos.slice();
+      });
       /* desconto = linha(s) de total negativo guardadas junto dos itens */
       quoteDescontoOriginal = Math.round((q.itemsDetail || []).reduce((a, l) => a + (Number(l.total) < 0 && !l.entrada ? -Number(l.total) : 0), 0) * 100) / 100;
       quoteDesconto = quoteDescontoOriginal;
@@ -5219,6 +5223,20 @@ productBtnDelete.addEventListener("click", async () => {
    MONTADOR DE COTAÇÃO (dentro de Produtos › Nova Cotação)
    ============================================================ */
 let quoteSelecionados = {};   /* id -> quantidade */
+/* Kit: o time pode tirar itens do kit na hora de montar o orçamento. id do kit -> nomes dos itens tirados.
+   O valor de cada item tirado sai do preço do kit (e portanto do total). */
+let quoteSubsOff = {};
+const quoteEhKit = p => /kit/i.test(p.nome || "") && (p.subs || []).length > 0;
+function quoteSubsTirados(p) { return (quoteSubsOff[p.id] || []); }
+function quoteSubsMantidos(p) { const off = quoteSubsTirados(p); return (p.subs || []).filter(sb => !off.includes(sb.nome)); }
+/* preço unitário que vale: o do catálogo menos o valor dos itens tirados do kit */
+function quotePrecoUnit(p) {
+  const base = Number(p.preco) || 0;
+  if (!quoteEhKit(p)) return base;
+  const off = quoteSubsTirados(p);
+  const tirado = (p.subs || []).filter(sb => off.includes(sb.nome)).reduce((a, sb) => a + (Number(sb.valor) || 0), 0);
+  return Math.max(0, Math.round((base - tirado) * 100) / 100);
+}
 
 function quoteAtivos() {
   /* o ADM enxerga também os itens ocultos para consultores (aparecem com a etiqueta "Oculto") */
@@ -5342,7 +5360,8 @@ function quoteLinhas() {
   quoteAtivos().forEach(p => {
     if (!Object.prototype.hasOwnProperty.call(quoteSelecionados, p.id)) return;
     const q = p.qtdFixa ? 1 : Math.max(1, parseInt(quoteSelecionados[p.id], 10) || 1);
-    out.push({ p, qtd: q, total: q * (Number(p.preco) || 0) });
+    const preco = quotePrecoUnit(p);
+    out.push({ p, qtd: q, preco, total: Math.round(q * preco * 100) / 100 });
   });
   /* a escola vem sempre primeiro; depois os serviços extras (acomodação, kit...) — a ordem
      dentro de cada grupo é a do catálogo */
@@ -5395,14 +5414,22 @@ function quoteRenderSheet() {
     h += `<div class="cq-blank">A cotação está vazia.<br>Marque os serviços na lista ao lado e eles aparecem aqui, com o total sendo calculado na hora.</div>`;
   } else {
     h += `<table class="cq-table"><thead><tr><th>Serviço</th><th class="c">Qtd</th><th class="r">Unit.</th><th class="r">Total</th><th></th></tr></thead><tbody>`;
-    linhas.forEach(({ p, qtd, total: tot }) => {
+    linhas.forEach(({ p, qtd, preco: precoUn, total: tot }) => {
       const meta = [quoteSchoolName(p), p.turno].filter(Boolean).join(" · ") || [p.categoria, p.destino].filter(Boolean).join(" · ");
       h += `<tr class="${quoteSheetUltimo === p.id ? "new" : ""}">
         <td class="it"><b>${escapeHtml(p.nome)}</b>${meta ? `<small>${escapeHtml(meta)}</small>` : ""}</td>
         <td class="c">${p.qtdFixa ? 1 : `<span class="cq-qty"><button type="button" data-qs="dec" data-id="${p.id}" aria-label="Diminuir">−</button><input type="number" min="1" step="1" value="${qtd}" data-qs="qty" data-id="${p.id}" aria-label="Quantidade"><button type="button" data-qs="inc" data-id="${p.id}" aria-label="Aumentar">+</button></span>`}</td>
-        <td class="r">${currency(p.preco)}</td><td class="r"><b>${currency(tot)}</b></td>
+        <td class="r">${precoUn < (Number(p.preco) || 0) ? `<s class="cq-old">${currency(p.preco)}</s><br>` : ""}${currency(precoUn)}</td><td class="r"><b>${currency(tot)}</b></td>
         <td><button type="button" class="cq-x" data-qs="rm" data-id="${p.id}" title="Remover da cotação">×</button></td></tr>`;
-      if (quoteShowSubs) {
+      if (quoteEhKit(p)) {
+        /* itens do kit com caixinha: desmarcar tira o item do orçamento e abate o valor do total */
+        const off = quoteSubsTirados(p);
+        h += `<tr class="kit-itens"><td colspan="5"><div class="kit-itens-t">O que vem no kit — desmarque para tirar do orçamento</div>${
+          (p.subs || []).map(sb => {
+            const tirado = off.includes(sb.nome);
+            return `<label class="kit-item${tirado ? " off" : ""}"><input type="checkbox" data-qs="kitsub" data-id="${p.id}" data-sub="${escapeHtml(sb.nome)}"${tirado ? "" : " checked"}><span class="n">${escapeHtml(sb.nome)}</span><span class="v">${sb.valor ? currency(sb.valor) : "incluso"}</span></label>`;
+          }).join("")}</div></td></tr>`;
+      } else if (quoteShowSubs) {
         (p.subs || []).forEach(sb => { h += `<tr class="sub"><td colspan="3">↳ ${escapeHtml(sb.nome)}</td><td class="r">${sb.valor ? currency(sb.valor) : ""}</td><td></td></tr>`; });
         /* curso de escola sem subitens cadastrados: avisa em vez de deixar o espaço em branco */
         if (!(p.subs || []).length && quoteSchoolName(p) && p.turno) h += `<tr class="sub sub-vazio"><td colspan="5">↳ Este produto ainda não tem subitens cadastrados (o ADM preenche em Produtos).</td></tr>`;
@@ -5497,10 +5524,10 @@ quoteSheetEl.addEventListener("click", e => {
   const b = e.target.closest("[data-qs]");
   if (!b) return;
   const id = b.dataset.id, act = b.dataset.qs;
-  if (act === "rm") delete quoteSelecionados[id];
+  if (act === "rm") { delete quoteSelecionados[id]; delete quoteSubsOff[id]; }
   else if (act === "inc") quoteSelecionados[id] = (parseInt(quoteSelecionados[id], 10) || 1) + 1;
   else if (act === "dec") quoteSelecionados[id] = Math.max(1, (parseInt(quoteSelecionados[id], 10) || 1) - 1);
-  else if (act === "clear") { if (!Object.keys(quoteSelecionados).length || !confirm("Tirar todos os serviços da cotação?")) return; quoteSelecionados = {}; quoteDesconto = 0; }
+  else if (act === "clear") { if (!Object.keys(quoteSelecionados).length || !confirm("Tirar todos os serviços da cotação?")) return; quoteSelecionados = {}; quoteSubsOff = {}; quoteDesconto = 0; }
   else return;
   quoteMontaCatalogo();
   quoteBumpTotal();
@@ -5508,6 +5535,15 @@ quoteSheetEl.addEventListener("click", e => {
 quoteSheetEl.addEventListener("change", e => {
   const el = e.target, act = el.dataset.qs;
   if (act === "subs") { quoteShowSubs = el.checked; quoteRenderSheet(); return; }
+  if (act === "kitsub") {
+    const id = el.dataset.id, nome = el.dataset.sub;
+    const lista = (quoteSubsOff[id] || []).filter(n => n !== nome);
+    if (!el.checked) lista.push(nome);
+    if (lista.length) quoteSubsOff[id] = lista; else delete quoteSubsOff[id];
+    quoteAtualizaPrevia();
+    quoteBumpTotal();
+    return;
+  }
   if (act === "qty") {
     quoteSelecionados[el.dataset.id] = Math.max(1, parseInt(el.value, 10) || 1);
     quoteMontaCatalogo();
@@ -5537,7 +5573,7 @@ quoteCatalogEl.addEventListener("change", e => {
   if (el.getAttribute("data-role") === "pick") {
     const p = quotePorId(id);
     if (el.checked) { quoteSelecionados[id] = (p && p.qtdPadrao) || 1; quoteSheetUltimo = id; }
-    else delete quoteSelecionados[id];
+    else { delete quoteSelecionados[id]; delete quoteSubsOff[id]; }
     quoteMontaCatalogo();
     quoteBumpTotal();
     return;
@@ -5585,7 +5621,7 @@ document.getElementById("q-btn-limpar").addEventListener("click", () => {
   document.getElementById("q-lead-id").value = "";
   document.getElementById("q-lead-summary").hidden = true;
   quoteLeadSearch.value = "";
-  quoteSelecionados = {};
+  quoteSelecionados = {}; quoteSubsOff = {};
   quoteDesconto = 0; quoteDescontoOriginal = 0; quoteEntrada = 0;
   quoteNavPath = [];
   document.querySelectorAll(".quote-form-body .err").forEach(el => el.classList.remove("err"));
@@ -5673,10 +5709,12 @@ async function buildAndSaveQuoteRecord() {
     id, client: nome, email, items: itemsSummary, value: total, validade, status,
     leadId, consultorId, consultorName: consultorNome, consultorEmail, emissao, observacoes: obs,
     itemsDetail: linhas.map(l => ({
-      id: l.p.id, nome: l.p.nome, qtd: l.qtd, preco: l.p.preco, total: l.total,
+      id: l.p.id, nome: l.p.nome, qtd: l.qtd, preco: l.preco, total: l.total,
       /* guardados junto pra cotação anexada ao contrato sair completa mesmo se o catálogo mudar */
       escola: quoteSchoolName(l.p), turno: l.p.turno || "", unidade: l.p.unidade || "",
-      subs: (l.p.subs || []).map(sb => ({ nome: sb.nome, valor: Number(sb.valor) || 0 })),
+      /* kit: só os itens que ficaram; os tirados vão em "removidos" (para reabrir a cotação do mesmo jeito) */
+      subs: quoteSubsMantidos(l.p).map(sb => ({ nome: sb.nome, valor: Number(sb.valor) || 0 })),
+      ...(quoteSubsTirados(l.p).length ? { removidos: quoteSubsTirados(l.p).slice() } : {}),
     })).concat(desconto > 0 ? [{
       /* o desconto fica nos itens como uma linha negativa: aparece igual no PDF, no contrato e na aprovação do cliente */
       id: null, nome: "Desconto", qtd: 1, preco: -desconto, total: -desconto, desconto: true, escola: "", turno: "", unidade: "", subs: [],
@@ -5764,8 +5802,8 @@ async function quoteGerar() {
 
   let html = "";
   linhas.forEach(l => {
-    html += `<tr class="item"><td>${escapeHtml(l.p.nome)}${quoteItemMetaHtml(l.p)}</td><td class="c">${l.qtd}</td><td class="r">${currency(l.p.preco)}</td><td class="tot">${currency(l.total)}</td></tr>`;
-    (l.p.subs || []).forEach(s => {
+    html += `<tr class="item"><td>${escapeHtml(l.p.nome)}${quoteItemMetaHtml(l.p)}</td><td class="c">${l.qtd}</td><td class="r">${currency(l.preco)}</td><td class="tot">${currency(l.total)}</td></tr>`;
+    quoteSubsMantidos(l.p).forEach(s => {
       html += `<tr class="subrow-doc"><td class="name">${escapeHtml(s.nome)}</td><td class="c"></td><td class="r"></td><td class="tot">${currency(s.valor)}</td></tr>`;
     });
   });
