@@ -2046,6 +2046,9 @@ function canEditLeadSource() {
   return !!(session && (session.role === "ADM" || session.role === "Gerente"));
 }
 
+function lostStagesForFilter() {
+  return STAGES.filter(st => st.isLost || /perdid/i.test(st.label || ""));
+}
 function renderLeadFilterOptions() {
   /* o banco não deixa o influenciador gravar origens (nem a comissão delas): sem o botão ele não vê alteração que não vale */
   const manageSources = document.getElementById("btn-manage-sources");
@@ -2057,8 +2060,9 @@ function renderLeadFilterOptions() {
   const currentStatus = statusSel.value;
   statusSel.innerHTML = `<option value="">${t("common.statusAll")}</option>` +
     ["Novo", "Em contato", "Qualificado", "Venda realizada", "Descartado"].map(st => `<option value="${st}">${escapeHtml(statusLabel(st))}</option>`).join("") +
-    /* lead perdido = o negócio dele está na coluna "Perdido" do funil (diferente de "Descartado", que é o status do lead) */
-    `<option value="__perdido">${escapeHtml(t("status.perdido"))}</option>`;
+    /* leads perdidos = o negócio deles está numa coluna de perda do funil (a marcada como "Perdido" no sistema
+       ou qualquer coluna com "perdido" no nome). Diferente de "Descartado", que é o status do lead. */
+    lostStagesForFilter().map(st => `<option value="__stage:${escapeHtml(st.id)}">${escapeHtml(st.label)}</option>`).join("");
   statusSel.value = currentStatus;
   sourceSel.innerHTML = `<option value="">Origem (todas)</option>` + SOURCES.map(s => `<option value="${s}">${s}</option>`).join("");
 
@@ -2233,12 +2237,13 @@ function getFilteredLeads() {
   const dateFrom = document.getElementById("filter-date-from").value;
   const dateTo = document.getElementById("filter-date-to").value;
   const search = leadsSearchInput.value.trim();
-  const perdidoLeadIds = status === "__perdido" ? new Set(deals.filter(d => d.leadId && isLostStage(d.stage)).map(d => d.leadId)) : null;
+  const perdidoStage = status.startsWith("__stage:") ? status.slice(8) : null;
+  const perdidoLeadIds = perdidoStage ? new Set(deals.filter(d => d.leadId && d.stage === perdidoStage).map(d => d.leadId)) : null;
 
   return base.filter(l => {
     if (search && !leadMatchesSearch(l, search)) return false;
-    if (status === "__perdido") { if (!perdidoLeadIds.has(l.id)) return false; }
-    else if (status && (l.status || "Novo") !== status) return false;
+    if (perdidoLeadIds) { if (!perdidoLeadIds.has(l.id)) return false; }
+    else if (status && !perdidoStage && (l.status || "Novo") !== status) return false;
     if (source && l.source !== source && l.source2 !== source) return false;
     if (consultorId === "__none" ? l.consultorId : (consultorId && l.consultorId !== consultorId)) return false;
     if (dateFrom && l.createdAt < new Date(`${dateFrom}T00:00:00`).getTime()) return false;
