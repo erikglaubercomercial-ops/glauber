@@ -2056,7 +2056,9 @@ function renderLeadFilterOptions() {
 
   const currentStatus = statusSel.value;
   statusSel.innerHTML = `<option value="">${t("common.statusAll")}</option>` +
-    ["Novo", "Em contato", "Qualificado", "Venda realizada", "Descartado"].map(st => `<option value="${st}">${escapeHtml(statusLabel(st))}</option>`).join("");
+    ["Novo", "Em contato", "Qualificado", "Venda realizada", "Descartado"].map(st => `<option value="${st}">${escapeHtml(statusLabel(st))}</option>`).join("") +
+    /* lead perdido = o negócio dele está na coluna "Perdido" do funil (diferente de "Descartado", que é o status do lead) */
+    `<option value="__perdido">${escapeHtml(t("status.perdido"))}</option>`;
   statusSel.value = currentStatus;
   sourceSel.innerHTML = `<option value="">Origem (todas)</option>` + SOURCES.map(s => `<option value="${s}">${s}</option>`).join("");
 
@@ -2231,10 +2233,12 @@ function getFilteredLeads() {
   const dateFrom = document.getElementById("filter-date-from").value;
   const dateTo = document.getElementById("filter-date-to").value;
   const search = leadsSearchInput.value.trim();
+  const perdidoLeadIds = status === "__perdido" ? new Set(deals.filter(d => d.leadId && isLostStage(d.stage)).map(d => d.leadId)) : null;
 
   return base.filter(l => {
     if (search && !leadMatchesSearch(l, search)) return false;
-    if (status && (l.status || "Novo") !== status) return false;
+    if (status === "__perdido") { if (!perdidoLeadIds.has(l.id)) return false; }
+    else if (status && (l.status || "Novo") !== status) return false;
     if (source && l.source !== source && l.source2 !== source) return false;
     if (consultorId === "__none" ? l.consultorId : (consultorId && l.consultorId !== consultorId)) return false;
     if (dateFrom && l.createdAt < new Date(`${dateFrom}T00:00:00`).getTime()) return false;
