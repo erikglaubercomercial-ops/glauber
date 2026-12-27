@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="bio.css?v=1797675198">
 <link rel="stylesheet" href="regras-guias.css?v=1796985444">
 <link rel="stylesheet" href="relatorios.css?v=1796270000">
+<link rel="stylesheet" href="relatorio-financeiro.css?v=1798400000">
 <link rel="stylesheet" href="apresentacoes.css?v=1796985444">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
@@ -176,6 +177,11 @@
         <button class="nav-item" data-view="relatorios" id="nav-relatorios">
           <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="0.6"/><rect x="12" y="8" width="3" height="10" rx="0.6"/><rect x="17" y="5" width="3" height="13" rx="0.6"/></svg>
           <span data-i18n="nav.relatorios">Relatórios</span>
+        </button>
+
+        <button class="nav-item" data-view="relfin" id="nav-relfin">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-8"/><path d="M22 20H2"/><circle cx="19" cy="6" r="3"/></svg>
+          <span data-i18n="nav.relfin">Relatório financeiro</span>
         </button>
 
         <button class="nav-item" data-view="mincomissoes">
@@ -904,6 +910,11 @@
       <!-- RELATÓRIOS (gerador de relatórios personalizados: relatorios-motor.js, relatorios-dados.js, relatorios.js) -->
       <section class="view" id="view-relatorios">
         <div id="rel-root"></div>
+      </section>
+
+      <!-- RELATÓRIO FINANCEIRO (auditoria financeira dentro do CRM: relatorio-financeiro-motor.js e relatorio-financeiro.js; só ADM e Sócio) -->
+      <section class="view" id="view-relfin">
+        <div id="relfin-root"></div>
       </section>
 
       <section class="view" id="view-mensagens">
@@ -3480,6 +3491,8 @@
   <script src="relatorios-motor.js?v=1796270000"></script>
   <script src="relatorios-dados.js?v=1796270000"></script>
   <script src="relatorios.js?v=1797675088"></script>
+  <script src="relatorio-financeiro-motor.js?v=1798400000"></script>
+  <script src="relatorio-financeiro.js?v=1798400000"></script>
   <script src="mensagens-internas.js?v=1794827784"></script>
   <script src="app-acompanhamento.js?v=1794442137"></script>
 </body>

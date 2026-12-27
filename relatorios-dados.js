@@ -216,6 +216,7 @@
       F("infl_status", "Comissão do influenciador: situação", "lista", G_COM),
       F("escola_comissao", "Comissão da escola (registrada)", "moeda", G_COM), F("escola_comissao_status", "Comissão da escola: situação", "lista", G_COM),
       F("escola_comissao_recebida_em", "Comissão da escola: recebida em", "data", G_COM),
+      F("cac_status", "CAC: situação (pendente/pago)", "lista", G_COM, { ajuda: "Vem da migração 185; vazio enquanto não for informado." }), F("cac_beneficiario", "CAC: quem recebe", "texto", G_COM),
     ]),
     colunasPadrao: ["cliente", "fechado_em", "origem", "consultor", "escola", "valor_negocio", "lucro_peregrino"],
     derivadas: {
@@ -276,6 +277,7 @@
           comissao_consultor_liberada: com ? (com.status === "Pago" ? true : !!(rel && rel.released)) : null,
           infl_comissao: infl.length ? soma(infl, x => x.amount) : null, infl_comissao_paga: infl.length ? soma(infl, x => x.paidAmount) : null,
           infl_status: infl.length ? infl[0].status : null,
+          cac_status: sp ? (sp.cacStatus || null) : null, cac_beneficiario: sp ? (sp.cacBeneficiary || null) : null,
           escola_comissao: ce ? ce.amount : null, escola_comissao_status: ce ? ce.status : null, escola_comissao_recebida_em: ce ? nz(ce.received) : null,
         });
         return row;
