@@ -1097,6 +1097,11 @@
                 <option value="pendente" data-i18n="status.pendente">Pendente</option>
                 <option value="pago" data-i18n="status.pago">Pago</option>
               </select>
+              <select id="fin-exp-filter-currency">
+                <option value="">Moeda (todas)</option>
+                <option value="EUR">Euro (€)</option>
+                <option value="BRL">Real (R$)</option>
+              </select>
               <button type="button" class="btn btn-ghost btn-sm" id="fin-exp-filter-clear" data-i18n="common.clearFilters">Limpar filtros</button>
             </div>
             <table class="data-table">
@@ -2681,9 +2686,19 @@
         <label><span data-i18n="common.category">Categoria</span>
           <select id="expense-field-category"></select>
         </label>
-        <label><span data-i18n="contracts.valueEur">Valor (€)</span>
+        <label><span>Moeda da despesa</span>
+          <select id="expense-field-currency">
+            <option value="EUR">Euro (€)</option>
+            <option value="BRL">Real (R$)</option>
+          </select>
+        </label>
+        <label><span id="expense-amount-label">Valor (€)</span>
           <input type="number" id="expense-field-amount" min="0" step="0.01" placeholder="0,00">
         </label>
+        <label id="expense-rate-wrap" style="display:none;"><span>Câmbio (R$ por 1 €)</span>
+          <input type="number" id="expense-field-rate" min="0" step="0.0001" placeholder="ex.: 5,4545">
+        </label>
+        <small class="muted-note" id="expense-conv-preview"></small>
         <label><span data-i18n="fin.dueDate">Vencimento</span>
           <input type="date" id="expense-field-due-date">
         </label>
@@ -3436,7 +3451,7 @@
   <script src="comparativo.js?v=1796260000"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1798317439"></script>
+  <script src="script.js?v=1798490000"></script>
   <script src="tabelas-rolagem.js?v=1797100000"></script>
   <script src="contratos-proposta.js?v=1797621008"></script>
   <script src="ficha-cliente.js?v=1796929349"></script>

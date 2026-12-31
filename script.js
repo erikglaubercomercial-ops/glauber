@@ -5913,6 +5913,8 @@ function expenseFromDb(r) {
   return {
     id: r.id, description: r.description, category: r.category || "Outro",
     amount: Number(r.amount) || 0,
+    currency: r.currency === "BRL" ? "BRL" : "EUR", amountOrig: Number(r.amount_orig ?? r.amount) || 0,
+    fxRate: r.fx_rate == null ? null : Number(r.fx_rate), fxDate: r.fx_date || null,
     dueDate: r.due_date, paid: !!r.paid,
     paidAt: r.paid_at ? new Date(r.paid_at).getTime() : null,
     recurring: !!r.recurring, notes: r.notes || "",
@@ -5922,6 +5924,8 @@ function expenseFromDb(r) {
 function expenseToDb(e) {
   return {
     id: e.id, description: e.description, category: e.category, amount: e.amount,
+    currency: e.currency === "BRL" ? "BRL" : "EUR", amount_orig: e.amountOrig ?? e.amount,
+    fx_rate: e.fxRate ?? null, fx_date: e.fxDate || null,
     due_date: e.dueDate, paid: e.paid,
     paid_at: e.paidAt ? new Date(e.paidAt).toISOString() : null,
     recurring: e.recurring, notes: e.notes,
@@ -7347,11 +7351,13 @@ function updateFinExpTabs() {
 function getFilteredExpenses() {
   const category = document.getElementById("fin-exp-filter-category").value;
   const status = document.getElementById("fin-exp-filter-status").value;
+  const moeda = document.getElementById("fin-exp-filter-currency").value;
   const monthKey = `${finExpYear}-${finOvPad(Number(finExpPeriod) || 0)}`;
   return allExpenseItems().filter(e => {
     if (category && e.category !== category) return false;
     if (status === "pendente" && e.paid) return false;
     if (status === "pago" && !e.paid) return false;
+    if (moeda && (e.currency === "BRL" ? "BRL" : "EUR") !== moeda) return false;
     if (finExpPeriod !== "overview" && String(e.dueDate || "").slice(0, 7) !== monthKey) return false;
     return true;
   });
@@ -7402,6 +7408,12 @@ function renderExpenseOverview() {
   });
 }
 
+/* despesa em real: o valor digitado (R$) em destaque e o convertido em euro embaixo; em euro, igual a antes */
+function expenseBRL(e) { return e.currency === "BRL" ? round2(e.amountOrig ?? e.amount) : 0; }
+function expenseCellAmount(e) {
+  if (e.currency !== "BRL") return `<td>${currency(e.amount)}</td>`;
+  return `<td>${brlFormat(expenseBRL(e))}<div class="cell-muted" style="font-size:12px;font-weight:600;" title="${e.fxRate ? "Câmbio: R$ " + String(e.fxRate).replace(".", ",") + " por 1 €" : ""}">${currency(e.amount)}</div></td>`;
+}
 function renderExpenses() {
   refreshFinExpYears();
   updateFinExpTabs();
@@ -7417,6 +7429,7 @@ function renderExpenses() {
     <span>Total: <b>${currency(sumOf(filtered))}</b></span>
     <span>Pago: <b>${currency(sumOf(filtered.filter(e => e.paid)))}</b></span>
     <span>Pendente: <b>${currency(sumOf(filtered.filter(e => !e.paid)))}</b></span>
+    ${filtered.some(e => e.currency === "BRL") ? `<span>Lançado em real: <b>${brlFormat(round2(filtered.reduce((x, e) => x + expenseBRL(e), 0)))}</b> <small>(já somado no total em euro)</small></span>` : ""}
     ${filtered.some(expenseIsLate) ? `<span style="color:var(--danger);">Em atraso: <b>${filtered.filter(expenseIsLate).length} · ${currency(sumOf(filtered.filter(expenseIsLate)))}</b></span>` : ""}`;
   const tbody = document.getElementById("fin-expenses-tbody");
   tbody.innerHTML = "";
@@ -7426,7 +7439,7 @@ function renderExpenses() {
     tr.innerHTML = `
       <td class="cell-primary">${escapeHtml(e.description)}</td>
       <td class="cell-muted">${escapeHtml(e.category)}</td>
-      <td>${currency(e.amount)}</td>
+      ${expenseCellAmount(e)}
       <td class="cell-muted">${formatDate(e.dueDate)}</td>
       <td><span class="badge ${e.paid ? "badge-good" : expenseIsLate(e) ? "badge-danger" : "badge-warn"}">${e.paid ? t("status.pago") : expenseIsLate(e) ? "Em atraso" : t("status.pendente")}</span></td>
       <td class="cell-actions">›</td>
@@ -7448,9 +7461,11 @@ document.getElementById("fin-exp-months").addEventListener("click", e => {
 document.getElementById("fin-exp-back").addEventListener("click", () => { finExpPeriod = "overview"; renderExpenses(); });
 document.getElementById("fin-exp-filter-category").addEventListener("change", renderExpenses);
 document.getElementById("fin-exp-filter-status").addEventListener("change", renderExpenses);
+document.getElementById("fin-exp-filter-currency").addEventListener("change", renderExpenses);
 document.getElementById("fin-exp-filter-clear").addEventListener("click", () => {
   document.getElementById("fin-exp-filter-category").value = "";
   document.getElementById("fin-exp-filter-status").value = "";
+  document.getElementById("fin-exp-filter-currency").value = "";
   renderExpenses();
 });
 document.getElementById("fin-exp-year").addEventListener("change", e => { finExpYear = Number(e.target.value) || new Date().getFullYear(); renderExpenses(); });
@@ -7463,6 +7478,25 @@ const expenseModalBackdrop = document.getElementById("expense-modal-backdrop");
 const expenseForm = document.getElementById("expense-form");
 const expenseBtnDelete = document.getElementById("expense-btn-delete");
 
+/* câmbio sugerido = o da última despesa em real (ou do último gasto de tráfego pago) */
+function expenseLastRate() {
+  const last = expenses.filter(x => x.currency === "BRL" && x.fxRate).sort((p, q) => String(q.dueDate).localeCompare(String(p.dueDate)))[0];
+  if (last) return last.fxRate;
+  return typeof adSpendLastRate === "function" ? adSpendLastRate() : "";
+}
+function expenseUpdateModalUi() {
+  const isBRL = document.getElementById("expense-field-currency").value === "BRL";
+  document.getElementById("expense-amount-label").textContent = isBRL ? "Valor (R$)" : t("contracts.valueEur");
+  document.getElementById("expense-rate-wrap").style.display = isBRL ? "" : "none";
+  const prev = document.getElementById("expense-conv-preview");
+  if (!isBRL) { prev.textContent = ""; return; }
+  const v = parseFloat(document.getElementById("expense-field-amount").value) || 0;
+  const rate = parseFloat(document.getElementById("expense-field-rate").value) || 0;
+  prev.textContent = !v || !rate ? "Informe o valor e o câmbio para ver a conversão." : `Convertido: ${currency(round2(v / rate))} (em euro)`;
+}
+["expense-field-currency", "expense-field-amount", "expense-field-rate"].forEach(id =>
+  document.getElementById(id).addEventListener("input", expenseUpdateModalUi));
+
 function openExpenseModal(id) {
   expenseForm.reset();
   document.getElementById("expense-field-category").innerHTML = EXPENSE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
@@ -7472,7 +7506,9 @@ function openExpenseModal(id) {
     document.getElementById("expense-id").value = e.id;
     document.getElementById("expense-field-description").value = e.description;
     document.getElementById("expense-field-category").value = e.category;
-    document.getElementById("expense-field-amount").value = e.amount || "";
+    document.getElementById("expense-field-currency").value = e.currency === "BRL" ? "BRL" : "EUR";
+    document.getElementById("expense-field-amount").value = (e.currency === "BRL" ? e.amountOrig : e.amount) || "";
+    document.getElementById("expense-field-rate").value = e.fxRate ?? expenseLastRate();
     document.getElementById("expense-field-due-date").value = e.dueDate || "";
     document.getElementById("expense-field-paid").checked = !!e.paid;
     document.getElementById("expense-field-recurring").checked = !!e.recurring;
@@ -7481,9 +7517,12 @@ function openExpenseModal(id) {
   } else {
     document.getElementById("expense-modal-title").textContent = t("fin.newExpenseTitle");
     document.getElementById("expense-id").value = "";
+    document.getElementById("expense-field-currency").value = "EUR";
+    document.getElementById("expense-field-rate").value = expenseLastRate();
     document.getElementById("expense-field-due-date").value = new Date().toISOString().slice(0, 10);
     expenseBtnDelete.style.display = "none";
   }
+  expenseUpdateModalUi();
   expenseModalBackdrop.classList.add("open");
   document.getElementById("expense-field-description").focus();
 }
@@ -7512,6 +7551,7 @@ function addMissingRecurringCopies(base, existingSeries) {
     if (have.has(key)) continue;
     const day = Math.min(d, new Date(yy, mm, 0).getDate());
     created.push({ id: uid(), description: base.description, category: base.category, amount: base.amount,
+      currency: base.currency || "EUR", amountOrig: base.amountOrig ?? base.amount, fxRate: base.fxRate ?? null, fxDate: base.fxDate || null,
       dueDate: `${key}-${finOvPad(day)}`, paid: false, paidAt: null, recurring: true, notes: base.notes || "", createdAt: Date.now() });
   }
   expenses.push(...created);
@@ -7546,10 +7586,19 @@ expenseForm.addEventListener("submit", async e => {
   e.preventDefault();
   const id = document.getElementById("expense-id").value;
   const paid = document.getElementById("expense-field-paid").checked;
+  const isBRL = document.getElementById("expense-field-currency").value === "BRL";
+  const typed = round2(parseFloat(document.getElementById("expense-field-amount").value) || 0);
+  const rate = parseFloat(document.getElementById("expense-field-rate").value) || 0;
+  if (isBRL && !(rate > 0)) { alert("Informe o câmbio (R$ por 1 €) para a despesa em real."); return; }
+  const prevEx = id ? expenses.find(x => x.id === id) : null;
   const data = {
     description: document.getElementById("expense-field-description").value.trim(),
     category: document.getElementById("expense-field-category").value,
-    amount: parseFloat(document.getElementById("expense-field-amount").value) || 0,
+    currency: isBRL ? "BRL" : "EUR",
+    amountOrig: typed,
+    fxRate: isBRL ? rate : null,
+    fxDate: isBRL ? (prevEx && prevEx.currency === "BRL" && prevEx.fxRate === rate && prevEx.fxDate ? prevEx.fxDate : localDayStr(Date.now())) : null,
+    amount: isBRL ? round2(typed / rate) : typed,
     dueDate: document.getElementById("expense-field-due-date").value || new Date().toISOString().slice(0, 10),
     paid,
     recurring: document.getElementById("expense-field-recurring").checked,
@@ -7562,7 +7611,7 @@ expenseForm.addEventListener("submit", async e => {
     const series = wasRecurring ? expenseSeries(existing.description, existing.category, id) : [];
     const futureOpen = series.filter(x => !x.paid && x.dueDate > existing.dueDate);
     const seriesChanged = wasRecurring && (data.description !== existing.description || data.category !== existing.category
-      || data.amount !== existing.amount || data.notes !== existing.notes);
+      || data.amount !== existing.amount || data.currency !== existing.currency || data.fxRate !== existing.fxRate || data.notes !== existing.notes);
     let scope = null;
     if (seriesChanged && futureOpen.length) {
       scope = await askRecurringScope({
@@ -7578,7 +7627,8 @@ expenseForm.addEventListener("submit", async e => {
     Object.assign(existing, data);
     if (paid && !wasPaid) existing.paidAt = Date.now();
     if (!paid) existing.paidAt = null;
-    if (scope === "future") futureOpen.forEach(x => Object.assign(x, { description: data.description, category: data.category, amount: data.amount, notes: data.notes }));
+    if (scope === "future") futureOpen.forEach(x => Object.assign(x, { description: data.description, category: data.category, amount: data.amount,
+      currency: data.currency, amountOrig: data.amountOrig, fxRate: data.fxRate, fxDate: data.fxDate, notes: data.notes }));
     if (data.recurring && !wasRecurring) {
       addMissingRecurringCopies(existing, expenseSeries(existing.description, existing.category, id));
     }
