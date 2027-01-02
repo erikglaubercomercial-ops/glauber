@@ -28,6 +28,8 @@ function canAccessView(view) {
   if (view === "regras") return true;
   /* Relatórios: gerador de relatórios com valores, comissões e lucro de todos — quem acessa o módulo Financeiro (ADM; Sócio entra pela regra geral lá em cima) */
   if (view === "relatorios") return hasModuleAccess(session.role, "financeiro");
+  /* Relatório financeiro (auditoria dentro do CRM): só ADM e Sócio (o Sócio já entrou pela regra geral lá em cima) */
+  if (view === "relfin") return session.role === "ADM";
   /* pipeline de pós-venda: ADM, Gerente e Suporte veem e alteram; Sócio só vê (a regra fica no banco também) */
   if (view === "posvenda") return typeof pvCanView === "function" && pvCanView();
   if (view === "agenda") return session.role !== "Influencer";
@@ -306,6 +308,7 @@ function switchView(view) {
   if (view === "mincomissoes" && typeof renderMinhasComissoes === "function") renderMinhasComissoes();
   if (view === "regras" && typeof renderRegras === "function") renderRegras();
   if (view === "relatorios" && typeof renderRelatorios === "function") renderRelatorios();
+  if (view === "relfin" && typeof renderRelFin === "function") renderRelFin();
   if (view === "mensagens" && typeof renderMensagens === "function") renderMensagens();
   if (view === "posvenda" && typeof renderPosVenda === "function") renderPosVenda();
   if (view === "colaboradores" && typeof showTimeTab === "function") {
@@ -366,7 +369,7 @@ const DEFAULT_MENU_STRUCTURE = {
       { id: "mkt", children: ["mapamental", "apresentacoes"] },
       { id: "appacomp" },
     ] },
-    { id: "fin", items: [{ id: "financeiro" }, { id: "relatorios" }] },
+    { id: "fin", items: [{ id: "financeiro" }, { id: "relatorios" }, { id: "relfin" }] },
   ],
 };
 
@@ -410,6 +413,7 @@ function applyMenuStructure(structure) {
   const pipelineEl = navElementFor("pipeline");
   if (agendaEl && pipelineEl && !inStructure("agenda")) nav.insertBefore(agendaEl, pipelineEl.nextSibling);
   const relEl = navElementFor("relatorios");
+  const relFinEl = navElementFor("relfin");
   (structure.sections || []).forEach(section => {
     const label = document.querySelector(`#sidebar-nav .nav-label[data-nav-section="${section.id}"]`);
     if (!label) return;
@@ -434,6 +438,8 @@ function applyMenuStructure(structure) {
   /* Relatórios ainda fora do menu salvo pelo ADM: fica logo depois de Financeiro */
   const finEl = navElementFor("financeiro");
   if (relEl && finEl && !inStructure("relatorios")) nav.insertBefore(relEl, finEl.nextSibling);
+  /* Relatório financeiro ainda fora do menu salvo pelo ADM: fica logo depois de Relatórios */
+  if (relFinEl && relEl && !inStructure("relfin")) nav.insertBefore(relFinEl, relEl.nextSibling);
   /* Apresentações ainda fora do menu salvo pelo ADM: sub-item do MKT, logo depois de Mapa Mental (ou do próprio MKT) */
   const aprEl = navElementFor("apresentacoes");
   if (aprEl && !inStructure("apresentacoes")) {
@@ -5972,7 +5978,7 @@ function expenseFromDb(r) {
     fxRate: r.fx_rate == null ? null : Number(r.fx_rate), fxDate: r.fx_date || null,
     dueDate: r.due_date, paid: !!r.paid,
     paidAt: r.paid_at ? new Date(r.paid_at).getTime() : null,
-    recurring: !!r.recurring, notes: r.notes || "",
+    recurring: !!r.recurring, notes: r.notes || "", currency: r.currency || null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
   };
 }
@@ -6035,7 +6041,7 @@ function saleSplitFromDb(r) {
     custoCurso: r.custo_curso == null ? null : Number(r.custo_curso), passagemManual: r.passagem_manual == null ? null : Number(r.passagem_manual),
     sobraAmount: Number(r.sobra_amount) || 0, consCurso: Number(r.cons_curso) || 0, consPassagem: Number(r.cons_passagem) || 0, acomConsultor: Number(r.acom_consultor) || 0,
     passagemAmount: Number(r.passagem_amount) || 0, trafficFlag: !!r.traffic_flag, influencerAmount: Number(r.influencer_amount) || 0, influencerPendente: !!r.influencer_pendente, reservaAmount: Number(r.reserva_amount) || 0,
-    peregrinosNet: Number(r.peregrinos_net) || 0, overrides: r.manual_overrides && typeof r.manual_overrides === "object" ? r.manual_overrides : {} };
+    peregrinosNet: Number(r.peregrinos_net) || 0, cacStatus: r.cac_status || null, cacBeneficiary: r.cac_beneficiary || null, overrides: r.manual_overrides && typeof r.manual_overrides === "object" ? r.manual_overrides : {} };
 }
 async function loadSaleSplits() {
   const { data, error } = await supabase.from("sale_splits").select("*");
@@ -6111,7 +6117,7 @@ function adSpendFromDb(r) {
     currency: r.currency || "EUR", amountOrig: Number(r.amount_orig ?? r.amount) || 0,
     fxRate: r.fx_rate == null ? null : Number(r.fx_rate),
     origem: r.origem || null,
-    spendDate: r.spend_date, notes: r.notes || "",
+    spendDate: r.spend_date, notes: r.notes || "", fxDate: r.fx_date || null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
   };
 }
@@ -6140,7 +6146,7 @@ async function deleteAdSpendRemote(id) {
 
 /* ---- envios de dinheiro para a escola de cada aluno ---- */
 function schoolTransferFromDb(r) {
-  return { id: r.id, enrollmentId: r.enrollment_id, amount: Number(r.amount) || 0, sentAt: r.sent_at, notes: r.notes || "",
+  return { id: r.id, enrollmentId: r.enrollment_id, amount: Number(r.amount) || 0, sentAt: r.sent_at, notes: r.notes || "", currency: r.currency || null,
     filePath: r.file_path || null, fileName: r.file_name || "",
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now() };
 }
@@ -6171,6 +6177,9 @@ function receivableFromDb(r) {
     paid: !!r.paid, paidAt: r.paid_at ? new Date(r.paid_at).getTime() : null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
     filePath: r.file_path || null, fileName: r.file_name || "",   /* comprovante do pagamento (bucket receivable-proofs) */
+    /* migração 185 (Relatório financeiro): moeda, canal e pagador; vazios enquanto as colunas não existirem */
+    currency: r.currency || null, fxRate: r.fx_rate == null ? null : Number(r.fx_rate), fxDate: r.fx_date || null,
+    channel: r.channel || "", payerName: r.payer_name || "", payerIsThirdParty: !!r.payer_is_third_party, hasFinCols: "channel" in r,
   };
 }
 function receivableToDb(r) {
