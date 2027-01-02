@@ -256,6 +256,7 @@ function initNavigation() {
   if (session && session.role === "ADM") {
     document.getElementById("btn-manage-stages").style.display = "";
     document.getElementById("btn-manage-rotation").style.display = "";
+    document.getElementById("btn-wa-first-message").style.display = "";
   }
 
   const priorityOrder = ["dashboard", "leads", "pipeline", "cotacao", "produtos", "financeiro", "matriculas", "colaboradores", "usuarios"];
@@ -1205,7 +1206,7 @@ function renderCard(deal) {
       <span></span>
       <div class="card-actions">
         ${phoneText ? (waDigits
-          ? `<a class="wpp-btn" ${lead ? `data-wa-lead="${lead.id}"` : ""} href="${buildWhatsAppLink(waDigits)}" target="_blank" rel="noopener" title="${t("common.openWhatsapp")}">${WPP_ICON_SVG}</a>`
+          ? `<a class="wpp-btn" ${lead ? `data-wa-lead="${lead.id}"` : ""} href="${buildWhatsAppLink(waDigits, lead)}" target="_blank" rel="noopener" title="${t("common.openWhatsapp")}">${WPP_ICON_SVG}</a>`
           : `<span class="wpp-btn disabled" title="${t("lead.noWhatsappConfigured")}">${WPP_ICON_SVG}</span>`) : ""}
         <button type="button" class="card-action-btn ${followUpClass}" data-act="followup" title="${followUpTitle}">
           ${CARD_CALENDAR_ICON_SVG}${deal.followUpAt ? `<span>${formatDate(deal.followUpAt)}</span>` : ""}
@@ -1980,8 +1981,33 @@ const leadBtnDelete = document.getElementById("lead-btn-delete");
 const leadsTbody = document.getElementById("leads-tbody");
 const leadsEmpty = document.getElementById("leads-empty");
 
-function buildWhatsAppLink(digits) {
-  return `https://wa.me/${digits}`;
+/* primeira mensagem pré-programada (wa_settings.primeira_mensagem): ao clicar no botão de WhatsApp de um lead,
+   o WhatsApp abre com o texto já no campo de escrita. {nome} = primeiro nome do lead.
+   O texto vem do banco (ADM edita em Leads › Mensagem inicial); vazio = abre sem mensagem. */
+const WA_FIRST_MESSAGE_DEFAULT = "Olá {nome}, tudo bem? Aqui é da Peregrinos Intercâmbio! Vi que você pediu informações sobre intercâmbio e fiquei feliz em poder te ajudar. Posso te fazer algumas perguntas rápidas para entender o seu objetivo?";
+let waFirstMessage = WA_FIRST_MESSAGE_DEFAULT;
+async function loadWaFirstMessage() {
+  const { data, error } = await supabase.from("wa_settings").select("primeira_mensagem").eq("id", 1).maybeSingle();
+  if (!error && data && typeof data.primeira_mensagem === "string") waFirstMessage = data.primeira_mensagem;
+}
+function leadFirstName(lead) {
+  const raw = String((lead && lead.name) || "").trim().split(/\s+/)[0] || "";
+  const clean = raw.replace(/[^\p{L}'’-]/gu, "");
+  if (!clean) return "";
+  return clean.charAt(0).toLocaleUpperCase("pt-BR") + clean.slice(1).toLocaleLowerCase("pt-BR");
+}
+function buildWaFirstMessage(lead, template = waFirstMessage) {
+  const tpl = String(template || "").trim();
+  if (!tpl) return "";
+  return tpl
+    .replace(/\{nome\}/gi, leadFirstName(lead))
+    .replace(/[ \t]+([,.!?;:])/g, "$1")   /* sem nome utilizável: "Olá , tudo bem?" vira "Olá, tudo bem?" */
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+function buildWhatsAppLink(digits, lead) {
+  const text = lead ? buildWaFirstMessage(lead) : "";
+  return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 }
 
 function renderLeadFormOptions(currentSource, currentSource2) {
@@ -2280,7 +2306,7 @@ function renderLeads() {
           <span class="badge ${LEAD_STATUS_BADGE[lead.status] || "badge-neutral"}">${escapeHtml(statusLabel(lead.status))}</span>
           <span class="badge ${TEMPERATURE_BADGE[lead.temperature] || "badge-neutral"}">${escapeHtml(statusLabel(lead.temperature) || "—")}</span>
           ${waDigits
-            ? `<a class="wpp-btn" data-wa-lead="${lead.id}" href="${buildWhatsAppLink(waDigits)}" target="_blank" rel="noopener" title="${t("common.openWhatsapp")}">${WPP_ICON_SVG}</a>`
+            ? `<a class="wpp-btn" data-wa-lead="${lead.id}" href="${buildWhatsAppLink(waDigits, lead)}" target="_blank" rel="noopener" title="${t("common.openWhatsapp")}">${WPP_ICON_SVG}</a>`
             : `<span class="wpp-btn disabled" title="${t("lead.fillPhoneForWhatsapp")}">${WPP_ICON_SVG}</span>`}
         </div>
       </td>
@@ -3695,6 +3721,35 @@ document.getElementById("rotation-btn-save").addEventListener("click", async () 
   const ok = await saveRotationSettingsRemote(rotationSettings);
   if (!ok) { alert(t("leads.rotationSaveError")); return; }
   closeRotationModal();
+});
+
+/* ---- mensagem inicial do WhatsApp (só o ADM edita; ver buildWaFirstMessage) ---- */
+const wafmBackdrop = document.getElementById("wafm-modal-backdrop");
+const wafmText = document.getElementById("wafm-field-text");
+function wafmRenderPreview() {
+  const txt = buildWaFirstMessage({ name: "Maria Souza" }, wafmText.value);
+  document.getElementById("wafm-preview").textContent = txt || "(em branco: o WhatsApp abre sem mensagem)";
+}
+function openWaFirstMessageModal() {
+  wafmText.value = waFirstMessage;
+  wafmRenderPreview();
+  wafmBackdrop.classList.add("open");
+}
+function closeWaFirstMessageModal() { wafmBackdrop.classList.remove("open"); }
+document.getElementById("btn-wa-first-message").addEventListener("click", openWaFirstMessageModal);
+document.getElementById("wafm-modal-close").addEventListener("click", closeWaFirstMessageModal);
+document.getElementById("wafm-btn-cancel").addEventListener("click", closeWaFirstMessageModal);
+wafmBackdrop.addEventListener("click", e => { if (e.target === wafmBackdrop) closeWaFirstMessageModal(); });
+wafmText.addEventListener("input", wafmRenderPreview);
+document.getElementById("wafm-btn-default").addEventListener("click", () => { wafmText.value = WA_FIRST_MESSAGE_DEFAULT; wafmRenderPreview(); });
+document.getElementById("wafm-btn-save").addEventListener("click", async () => {
+  const text = wafmText.value.trim();
+  const { error } = await supabase.from("wa_settings").update({ primeira_mensagem: text, updated_at: new Date().toISOString() }).eq("id", 1);
+  if (error) { console.error("Erro ao salvar a mensagem inicial do WhatsApp:", error); alert("Não foi possível salvar a mensagem. Tente novamente."); return; }
+  waFirstMessage = text;
+  closeWaFirstMessageModal();
+  if (typeof renderBoard === "function") renderBoard();
+  if (typeof renderLeads === "function") renderLeads();
 });
 
 /* ============================================================
@@ -11560,7 +11615,7 @@ function agendaUpdateLeadWpp() {
   }
   a.innerHTML = WPP_ICON_SVG;
   a.classList.toggle("disabled", !digits);
-  if (digits) { a.href = buildWhatsAppLink(digits); a.title = t("common.openWhatsapp"); }
+  if (digits) { a.href = buildWhatsAppLink(digits, lead); a.title = t("common.openWhatsapp"); }
   else { a.removeAttribute("href"); a.title = lead ? t("lead.noWhatsappConfigured") : "Escolha um lead com telefone para abrir o WhatsApp"; }
   /* e-mail e WhatsApp do lead escolhido, à vista de quem abre o compromisso */
   const contact = document.getElementById("agenda-lead-contact");
@@ -11569,7 +11624,7 @@ function agendaUpdateLeadWpp() {
   contact.style.display = lead ? "" : "none";
   contact.innerHTML = !lead ? "" : `
     <div><span>E-mail</span>${email ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>` : "<em>não informado</em>"}</div>
-    <div><span>WhatsApp</span>${digits ? `<a href="${buildWhatsAppLink(digits)}" target="_blank" rel="noopener">${escapeHtml(phoneText)}</a>` : phoneText ? escapeHtml(phoneText) : "<em>não informado</em>"}</div>`;
+    <div><span>WhatsApp</span>${digits ? `<a href="${buildWhatsAppLink(digits, lead)}" target="_blank" rel="noopener">${escapeHtml(phoneText)}</a>` : phoneText ? escapeHtml(phoneText) : "<em>não informado</em>"}</div>`;
 }
 function agendaSetLead(leadId) {
   const lead = leadId ? leads.find(l => l.id === leadId) : null;
@@ -12334,6 +12389,7 @@ async function crmCopiarLink(texto) {
   session = await viewAsPrepare(session);   /* ADM vendo como outra função (ver-como.js) */
 
   await loadRolePermissions();
+  await loadWaFirstMessage().catch(() => {});   /* texto pré-programado do botão de WhatsApp dos leads */
 
   [users, leads, deals, quotes, catalog, SOURCES, STAGES, EXPENSE_CATEGORIES, expenses, commissions, influencerCommissions, adSpend, receivables, commissionSettings, enrollments, collaborators, teamAnnouncement, forms, formSubmissions, agendaItems, contracts, menuConfig, rotationSettings, schools, schoolCities, schoolTransfers, saleSplits, schoolCommissions, teams, openFollowups, monthlyGoals, catalogFolders] = await Promise.all([
     loadUsers(),

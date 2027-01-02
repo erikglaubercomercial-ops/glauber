@@ -114,6 +114,19 @@
     if (!v) return "";
     return "https://wa.me/" + v + (text ? "?text=" + encodeURIComponent(text) : "");
   }
+  /* primeira mensagem pré-programada do botão WhatsApp (wa_settings.primeira_mensagem; o ADM edita no CRM).
+     {nome} = primeiro nome do lead. null/undefined = texto padrão; texto vazio = abre o WhatsApp sem mensagem. */
+  var FIRST_MESSAGE_DEFAULT = "Olá {nome}, tudo bem? Aqui é da Peregrinos Intercâmbio! Vi que você pediu informações sobre intercâmbio e fiquei feliz em poder te ajudar. Posso te fazer algumas perguntas rápidas para entender o seu objetivo?";
+  function leadFirstName(lead) {
+    var raw = str(lead && lead.name).trim().split(/\s+/)[0] || "";
+    var clean = raw.replace(/[^\p{L}'’-]/gu, "");
+    return clean ? clean.charAt(0).toLocaleUpperCase("pt-BR") + clean.slice(1).toLocaleLowerCase("pt-BR") : "";
+  }
+  function firstMessage(lead, template) {
+    var tpl = str(template == null ? FIRST_MESSAGE_DEFAULT : template).trim();
+    if (!tpl) return "";
+    return tpl.replace(/\{nome\}/gi, leadFirstName(lead)).replace(/[ \t]+([,.!?;:])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+  }
   function telLink(d) { var v = validDigits(d); return v ? "tel:+" + v : ""; }
 
   /* ---------------- envio pelo número oficial ---------------- */
@@ -539,7 +552,7 @@
     QUICK_GROUPS: QUICK_GROUPS, FOLLOWUP_KINDS: FOLLOWUP_KINDS, REMIND_OPTIONS: REMIND_OPTIONS, APP_ROLES: APP_ROLES,
     norm: norm, digits: digits, truncate: truncate, matchesQuery: matchesQuery,
     capsFor: capsFor, firstName: firstName, fillName: fillName, insertAtCaret: insertAtCaret,
-    leadDigits: leadDigits, fillTemplate: fillTemplate, templateParamsOk: templateParamsOk, cleanTemplateParam: cleanTemplateParam, waLink: waLink, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
+    leadDigits: leadDigits, fillTemplate: fillTemplate, templateParamsOk: templateParamsOk, cleanTemplateParam: cleanTemplateParam, waLink: waLink, firstMessage: firstMessage, leadFirstName: leadFirstName, telLink: telLink, janelaAberta: janelaAberta, erroEnvio: erroEnvio, fmtPhone: fmtPhone, initials: initials, colorFor: colorFor,
     dayKey: dayKey, fmtClock: fmtClock, fmtListTime: fmtListTime, fmtDayLabel: fmtDayLabel, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration,
     isWaiting: isWaiting, waitingMinutes: waitingMinutes, waitLevel: waitLevel, isQueueConv: isQueueConv, isBlocked: isBlocked, convOwnerId: convOwnerId,
     convTitle: convTitle, convNameForTemplate: convNameForTemplate, filterConvs: filterConvs, groupByDay: groupByDay, tickFor: tickFor, isDeletedMsg: isDeletedMsg, canDeleteMsg: canDeleteMsg,

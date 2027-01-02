@@ -81,6 +81,18 @@ t("link do WhatsApp só com dígitos válidos (nunca texto do cliente na URL)", 
   assert.strictEqual(C.telLink("5511900000001"), "tel:+5511900000001");
   assert.strictEqual(C.telLink("12"), "");
 });
+t("primeira mensagem do WhatsApp: {nome} vira o primeiro nome do lead, sem deixar sobra quando não há nome", () => {
+  const tpl = "Olá {nome}, tudo bem? Aqui é da Peregrinos.";
+  assert.strictEqual(C.firstMessage({ name: "Nereu chaves" }, tpl), "Olá Nereu, tudo bem? Aqui é da Peregrinos.");
+  assert.strictEqual(C.firstMessage({ name: "  gabriela  RODRIGUES " }, tpl), "Olá Gabriela, tudo bem? Aqui é da Peregrinos.");
+  assert.strictEqual(C.firstMessage({ name: "Érica" }, tpl), "Olá Érica, tudo bem? Aqui é da Peregrinos.");
+  assert.strictEqual(C.firstMessage({ name: "\u26A0\uFE0F" }, tpl), "Olá, tudo bem? Aqui é da Peregrinos.", "nome só com símbolo: some sem deixar espaço antes da vírgula");
+  assert.strictEqual(C.firstMessage(null, tpl), "Olá, tudo bem? Aqui é da Peregrinos.");
+  assert.strictEqual(C.firstMessage({ name: "Ana" }, ""), "", "texto vazio = abre o WhatsApp sem mensagem");
+  assert.ok(C.firstMessage({ name: "Ana" }, null).startsWith("Olá Ana, tudo bem?"), "sem configuração, vale o texto padrão");
+  assert.strictEqual(C.waLink("5511900000001", C.firstMessage({ name: "Ana" }, "Oi {nome}!")), "https://wa.me/5511900000001?text=Oi%20Ana!");
+  assert.strictEqual(C.waLink("5511900000001", C.firstMessage({ name: "Ana" }, "")), "https://wa.me/5511900000001");
+});
 t("janela de 24 h: aberta até 24 h depois da última mensagem do cliente, fechada depois", () => {
   const agora = Date.parse("2026-12-11T15:00:00Z");
   const h = (horas) => new Date(agora - horas * 3600000).toISOString();

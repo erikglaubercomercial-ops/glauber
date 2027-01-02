@@ -25,7 +25,7 @@
   var S = freshState();
   function freshState() {
     return {
-      me: null, caps: null, tab: "conversas", crmSeg: "leads", waConfigured: null, sending: {}, virt: {}, templates: [], files: {}, mediaUrls: {},
+      me: null, caps: null, tab: "conversas", crmSeg: "leads", waConfigured: null, firstMsg: null, sending: {}, virt: {}, templates: [], files: {}, mediaUrls: {},
       stages: {}, stageList: [],
       convs: [], favs: {}, pins: {}, arch: {}, swipeOpen: null, convsLoaded: false, convsError: false, convFilter: "todas", convQuery: "",
       leadsById: {}, dealsByLead: {}, leadsStamp: 0,
@@ -1171,6 +1171,12 @@
     if (!ctx || typeof ctx.json !== "function") return Promise.resolve("rede");
     return ctx.json().then(function (j) { return (j && j.code) || "erro_interno"; }, function () { return "erro_interno"; });
   }
+  /* texto pré-programado do botão WhatsApp (o ADM edita no CRM); se não carregar, vale o texto padrão */
+  function loadFirstMessage() {
+    return supabase.from("wa_settings").select("primeira_mensagem").eq("id", 1).maybeSingle().then(function (r) {
+      if (!r.error && r.data && typeof r.data.primeira_mensagem === "string") S.firstMsg = r.data.primeira_mensagem;
+    }, function (e) { logErr("mensagem inicial", e); });
+  }
   function loadSendStatus() {
     return supabase.functions.invoke("wa-send", { body: { action: "status" } }).then(function (r) {
       S.waConfigured = !r.error && !!(r.data && r.data.configured);
@@ -1355,7 +1361,7 @@
   }
   function renderLeadSheet(d) {
     var lead = d.lead, body = clear($("sheetBody")), top = 0, st = d.deal && S.stages[d.deal.stage], stage = st ? st.label : (lead.status || "");
-    var digits = C.leadDigits(lead), wa = C.waLink(digits), tel = C.telLink(digits), conv = null;
+    var digits = C.leadDigits(lead), wa = C.waLink(digits, C.firstMessage(lead, S.firstMsg)), tel = C.telLink(digits), conv = null;
     S.convs.forEach(function (c) { if (c.lead_id === lead.id) conv = c; });
     var owner = lead.consultor_id;
     setSheetText(lead.name, "");
@@ -1964,6 +1970,7 @@
     stopPolling();
     S.timers.list = setInterval(tick, POLL_LIST_MS);
     S.timers.chat = setInterval(function () { if (!document.hidden && S.chat.id && !S.busy.chat) { S.busy.chat = true; refreshMessages(false).then(function () { S.busy.chat = false; }, function () { S.busy.chat = false; }); } }, POLL_CHAT_MS);
+    loadFirstMessage();
     S.timers.clock = setInterval(function () { if (!document.hidden && S.me) { renderConvList(); renderQueue(); renderFollowups(); } }, 60000);
     if (CHAT_INTERNO) { S.timers.send = setInterval(function () { if (!document.hidden && S.me) loadSendStatus(); }, 120000); loadSendStatus(); }
   }

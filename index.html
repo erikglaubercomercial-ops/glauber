@@ -380,6 +380,7 @@
               <button type="button" class="btn btn-ghost btn-sm" id="leads-bulk-menu-trigger" title="Ações em massa (selecione ao menos um lead)" data-i18n-title="leads.bulkActionsTitle" data-i18n="leads.bulkActions">⋮ Ações</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-manage-sources" data-i18n="leads.manageSources">Gerenciar origens</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-manage-rotation" style="display:none;" data-i18n="leads.rotationTitle">Rodízio de leads</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-wa-first-message" style="display:none;" title="Texto que já aparece no WhatsApp ao clicar no botão de mensagem de um lead">Mensagem inicial</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-import-leads" data-i18n="leads.importCsv">Importar CSV</button>
               <input type="file" id="import-file-input" accept=".csv,text/csv" style="display:none;">
               <button class="btn btn-primary" id="btn-new-lead" data-i18n="leads.newLead">+ Novo lead</button>
@@ -2178,6 +2179,33 @@
     </div>
   </div>
 
+  <!-- MODAL: PRIMEIRA MENSAGEM DO WHATSAPP -->
+  <div class="modal-backdrop" id="wafm-modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Mensagem inicial do WhatsApp</h2>
+        <button class="btn-icon" id="wafm-modal-close">&times;</button>
+      </div>
+      <div class="sources-body">
+        <p class="muted-note">Ao clicar no botão de mensagem de um lead, o WhatsApp (web ou app) abre com este texto já no campo de escrita. O consultor só confere e envia. Use <strong>{nome}</strong> onde o primeiro nome do lead deve aparecer. Deixe em branco para abrir o WhatsApp sem mensagem.</p>
+        <label style="display:flex; flex-direction:column; gap:6px;">
+          <span>Mensagem</span>
+          <textarea id="wafm-field-text" rows="6" maxlength="1000" placeholder="Olá {nome}, tudo bem? ..." style="width:100%; box-sizing:border-box; font:inherit; resize:vertical;"></textarea>
+        </label>
+        <div class="muted-note" id="wafm-preview-wrap">
+          <strong>Como vai aparecer (lead de exemplo: Maria Souza):</strong>
+          <div id="wafm-preview" style="white-space:pre-wrap; margin-top:4px;"></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="wafm-btn-default">Voltar ao texto padrão</button>
+          <div class="spacer"></div>
+          <button type="button" class="btn btn-ghost" id="wafm-btn-cancel">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="wafm-btn-save">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: RODÍZIO DE LEADS -->
   <div class="modal-backdrop" id="rotation-modal-backdrop">
     <div class="modal">
@@ -3451,10 +3479,10 @@
   <script src="comparativo.js?v=1796260000"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1798490000"></script>
+  <script src="script.js?v=1798580000"></script>
   <script src="tabelas-rolagem.js?v=1797100000"></script>
   <script src="contratos-proposta.js?v=1797621008"></script>
-  <script src="ficha-cliente.js?v=1796929349"></script>
+  <script src="ficha-cliente.js?v=1798580000"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>
   <script src="agendamento-online.js?v=1794442137"></script>
   <script src="videos-area-aluno.js?v=1795872472"></script>
