@@ -6174,10 +6174,11 @@ function receivableFromDb(r) {
     paid: !!r.paid, paidAt: r.paid_at ? new Date(r.paid_at).getTime() : null,
     createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
     filePath: r.file_path || null, fileName: r.file_name || "",   /* comprovante do pagamento (bucket receivable-proofs) */
+    nota: r.nota || "",   /* anotação do pagamento (tela Financeiro › Contas a receber); também gravada por update direto, fora de receivableToDb */
   };
 }
 function receivableToDb(r) {
-  /* file_path/file_name (comprovante do pagamento) ficam FORA daqui de propósito: só "Registrar pagamento" e "Anexar comprovante"
+  /* nota (anotação do pagamento) e file_path/file_name (comprovante do pagamento) ficam FORA daqui de propósito: só "Registrar pagamento" e "Anexar comprovante"
      gravam essas colunas, por update direto. Assim uma tela desatualizada nunca apaga o comprovante que outra pessoa anexou. */
   return {
     id: r.id, deal_id: r.dealId, client_name: r.clientName,
@@ -6852,11 +6853,14 @@ function recProofCheck(file) {
 }
 const recProofSize = n => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace(".", ",")} MB`);
 function recProofCell(r) {
+  const noteBtn = ` <button type="button" class="btn btn-ghost btn-sm" data-act="note" data-id="${r.id}" title="${r.nota ? escapeHtml(r.nota) : "Adicionar anotação a este pagamento"}">📝 Anotações${r.nota ? " •" : ""}</button>`;
+  const notePreview = r.nota ? `<div class="muted-note rec-note-preview" style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(r.nota.length > 120 ? r.nota.slice(0, 120).trimEnd() + "…" : r.nota)}</div>` : "";
   if (r.filePath) {
     return `<button type="button" class="btn btn-ghost btn-sm" data-act="view-proof" data-id="${r.id}" title="${escapeHtml(r.fileName || "Comprovante")}">📎 Ver</button>`
-      + (recCanManagePaid() ? ` <button type="button" class="btn btn-ghost btn-sm" data-act="attach-proof" data-id="${r.id}">Trocar</button>` : "");
+      + (recCanManagePaid() ? ` <button type="button" class="btn btn-ghost btn-sm" data-act="attach-proof" data-id="${r.id}">Trocar</button>` : "")
+      + noteBtn + notePreview;
   }
-  return `<button type="button" class="btn btn-ghost btn-sm" data-act="attach-proof" data-id="${r.id}">+ Anexar</button>`;
+  return `<button type="button" class="btn btn-ghost btn-sm" data-act="attach-proof" data-id="${r.id}">+ Anexar</button>` + noteBtn + notePreview;
 }
 /* sobe o arquivo numa pasta nova; devolve { path } ou { error } (error vazio = o aviso já saiu, como no "Ver como") */
 async function recUploadProof(file) {
@@ -6954,6 +6958,17 @@ function recEnsureModals() {
       <div class="modal-actions"><div class="spacer"></div>
         <button type="button" class="btn btn-ghost" id="rec-date-cancel">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="rec-date-save">Salvar data</button></div>
+    </form></div></div>
+  <div class="modal-backdrop" id="rec-note-backdrop"><div class="modal">
+    <div class="modal-header"><h2>Anotações do pagamento</h2><button class="btn-icon" id="rec-note-close" type="button">&times;</button></div>
+    <form id="rec-note-form">
+      <p class="muted-note" id="rec-note-info"></p>
+      <label style="display:flex;flex-direction:column;gap:6px;"><span>Anotação</span>
+        <textarea id="rec-note-text" rows="6" maxlength="2000" placeholder="Ex.: pago por transferência da mãe do aluno; conferido no extrato..." style="width:100%;box-sizing:border-box;font:inherit;resize:vertical;"></textarea></label>
+      <p class="muted-note">Só quem acessa o Financeiro vê esta anotação. O aluno não vê.</p>
+      <div class="modal-actions"><div class="spacer"></div>
+        <button type="button" class="btn btn-ghost" id="rec-note-cancel">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="rec-note-save">Salvar anotação</button></div>
     </form></div></div>
   <div class="modal-backdrop" id="rec-split-backdrop"><div class="modal">
     <div class="modal-header"><h2>Entrada e parcelas</h2><button class="btn-icon" id="rec-split-close" type="button">&times;</button></div>
@@ -7101,6 +7116,38 @@ function recEnsureModals() {
     const chk = recProofCheck(f);
     if (!chk.ok) { alert(chk.msg); return; }
     await recAttachProof(id, f);
+  });
+
+  /* anotação de um pagamento já registrado (coluna receivables.nota, update direto) */
+  let recNoteId = null;
+  const closeNote = () => { $("rec-note-backdrop").classList.remove("open"); recNoteId = null; };
+  ["rec-note-close", "rec-note-cancel"].forEach(i => $(i).addEventListener("click", closeNote));
+  $("rec-note-backdrop").addEventListener("click", e => { if (e.target.id === "rec-note-backdrop") closeNote(); });
+  window.recOpenNote = id => {
+    const r = receivables.find(x => x.id === id); if (!r) return;
+    recNoteId = id;
+    $("rec-note-info").textContent = `${r.clientName} — pagamento de ${currency(r.amount)}${r.paidAt ? ` em ${new Date(r.paidAt).toLocaleDateString("pt-BR")}` : ""}.`;
+    $("rec-note-text").value = r.nota || "";
+    $("rec-note-backdrop").classList.add("open");
+    $("rec-note-text").focus();
+  };
+  $("rec-note-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const r = receivables.find(x => x.id === recNoteId); if (!r) return;
+    const text = $("rec-note-text").value.trim();
+    const btn = $("rec-note-save");
+    btn.disabled = true;
+    const { data, error } = await supabase.from("receivables").update({ nota: text || null }).eq("id", r.id).select("id");
+    btn.disabled = false;
+    if (error || !data || !data.length) {
+      if (error) console.error("Erro ao salvar anotação do pagamento:", error);
+      if (!error || error.code !== "VIEW_AS") alert("Não foi possível salvar a anotação. Confira sua permissão e tente de novo.");
+      return;
+    }
+    r.nota = text;
+    closeNote();
+    recRefresh();
+    if (typeof agendaToast === "function") agendaToast(text ? "Anotação salva" : "Anotação removida");
   });
 
   /* data de um pagamento já realizado */
@@ -7317,6 +7364,8 @@ document.getElementById("subview-fin-receivables").addEventListener("click", asy
   if (payBtn) { recEnsureModals(); window.recOpenPay(payBtn.dataset.key); return; }
   const viewProofBtn = e.target.closest('button[data-act="view-proof"]');
   if (viewProofBtn) { const pr = receivables.find(x => x.id === viewProofBtn.dataset.id); if (pr && pr.filePath) await recOpenProof(pr.filePath); return; }
+  const noteBtn = e.target.closest('button[data-act="note"]');
+  if (noteBtn) { recEnsureModals(); window.recOpenNote(noteBtn.dataset.id); return; }
   const attachProofBtn = e.target.closest('button[data-act="attach-proof"]');
   if (attachProofBtn) { recEnsureModals(); window.recPickProof(attachProofBtn.dataset.id); return; }
   const dlBtn = e.target.closest('button[data-act="apply-deadline"]');
