@@ -6882,12 +6882,25 @@ async function recRemoveProof(path) {
   const { error } = await supabase.storage.from(REC_PROOF_BUCKET).remove([path]);
   if (error) console.error("Erro ao apagar comprovante do pagamento:", error);
 }
-async function recOpenProof(path) {
+/* abre um arquivo PRIVADO do Storage numa aba nova. Baixa o arquivo (mesma permissão de leitura da URL assinada) e abre como blob:
+   assim o PDF aparece no visualizador do navegador sem depender dos cabeçalhos da resposta do Storage (que podem deixar a aba em branco). */
+async function openPrivateFile(bucket, path, missingMsg) {
   const win = window.open("", "_blank");
-  const { data, error } = await supabase.storage.from(REC_PROOF_BUCKET).createSignedUrl(path, 300);
-  if (error || !data) { if (win) win.close(); alert("Não consegui abrir o comprovante."); return; }
-  if (win) { win.opener = null; win.location.href = data.signedUrl; } else window.open(data.signedUrl, "_blank", "noopener");
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error || !data) {
+    if (error) console.error("Erro ao baixar arquivo privado:", error);
+    if (win) win.close();
+    alert(missingMsg || "Não consegui abrir o comprovante.");
+    return;
+  }
+  const dot = path.lastIndexOf(".");
+  const type = REC_PROOF_TYPES[dot >= 0 ? path.slice(dot + 1).toLowerCase() : ""] || data.type || "application/octet-stream";
+  const url = URL.createObjectURL(data.type === type ? data : new Blob([data], { type }));
+  if (win) win.location.href = url;
+  else { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+  setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
 }
+async function recOpenProof(path) { return openPrivateFile(REC_PROOF_BUCKET, path); }
 /* anexa (ou troca) o comprovante de um pagamento JÁ registrado */
 let recAttachBusy = false;
 async function recAttachProof(id, file) {
@@ -8644,12 +8657,7 @@ async function removeTransferProof(path) {
   const { error } = await supabase.storage.from(TRANSFER_PROOF_BUCKET).remove([path]);
   if (error) console.error("Erro ao apagar comprovante do envio:", error);
 }
-async function openTransferProof(path) {
-  const win = window.open("", "_blank");
-  const { data, error } = await supabase.storage.from(TRANSFER_PROOF_BUCKET).createSignedUrl(path, 300);
-  if (error || !data) { if (win) win.close(); alert("Não consegui abrir o comprovante."); return; }
-  if (win) win.location.href = data.signedUrl; else window.open(data.signedUrl, "_blank", "noopener");
-}
+async function openTransferProof(path) { return openPrivateFile(TRANSFER_PROOF_BUCKET, path); }
 
 /* aviso no formulário: Net da escola, quanto já foi enviado, quanto falta e o que este envio faz (quita / ainda falta / passa do Net) */
 function transferBalanceUi() {
