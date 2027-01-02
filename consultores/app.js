@@ -1472,6 +1472,12 @@
   }
   /* mesmo efeito do botão de WhatsApp do CRM no computador (aqui, ao enviar uma resposta): lead novo vira "em contato", sai do rodízio e a 1ª interação fica registrada */
   function markContacted(leadId) {
+    /* registra a data do último contato e o evento "primeiro contato"/"follow-up" na linha do tempo (o banco decide qual dos dois);
+       a chamada vai antes das demais para ler o status "Novo" antes de ele virar "Em contato" */
+    var reg = supabase.rpc("lead_registrar_contato", { p_lead: leadId }).then(function (r) { if (r && r.error) logErr("último contato", r.error); }, function () {});
+    reg.then(function () { markContactedRest(leadId); });
+  }
+  function markContactedRest(leadId) {
     try {
       supabase.rpc("rodizio_marcar_contato", { p_lead_id: leadId }).then(function (r) { if (r && r.error) logErr("rodízio", r.error); });
       supabase.from("leads").update({ status: "Em contato", rotation_active: false }).eq("id", leadId).eq("status", "Novo").then(function (r) {

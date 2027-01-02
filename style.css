@@ -4167,3 +4167,10 @@ tr.grp-row > td { background: var(--grp-bg); }
 .fx-hero .grp-chip { background: #fff; }
 .fx-grp .btn-ghost { color: #fff; border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.12); }
 .fx-grp .btn-ghost:hover { background: rgba(255,255,255,.22); }
+
+/* ===== ÚLTIMO CONTATO (card do pipeline) ===== */
+.card-lastcontact { font-size: 11px; color: var(--text-muted); margin: -3px 0 6px; }
+.card-lastcontact:empty { display: none; }
+.card-lastcontact em { font-style: normal; opacity: .85; }
+.card-lastcontact .lc-mid { color: #b45309; font-weight: 600; }
+.card-lastcontact .lc-old { color: #b91c1c; font-weight: 700; }

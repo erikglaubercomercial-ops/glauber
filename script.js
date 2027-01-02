@@ -1194,6 +1194,7 @@ function renderCard(deal) {
     <div class="card-name${deal.leadId ? " cell-name-link" : ""}" ${deal.leadId ? 'data-act="ficha"' : ""}>${escapeHtml(deal.name)}</div>
     ${lead && lead.grupoId ? `<div class="card-grp">${leadGroupChip(lead)}</div>` : ""}
     <div class="card-meta">${new Date(deal.createdAt).toLocaleDateString("pt-BR")}</div>
+    ${lead ? `<div class="card-lastcontact" data-lc-lead="${lead.id}">${lastContactHtml(lead, deal)}</div>` : ""}
     ${phoneText ? `
       <div class="card-contact-row">
         <span>${escapeHtml(phoneText)}</span>
@@ -1819,7 +1820,8 @@ function leadFromDb(r) {
     rotationDeadline: r.rotation_deadline ? new Date(r.rotation_deadline).getTime() : null,
     rotationReassignCount: r.rotation_reassign_count || 0,
     referredByLeadId: r.referred_by_lead_id || null,
-    grupoId: r.grupo_id || null,   /* leads vinculados (casal/família): mesmo grupo_id; só muda pelas funções lead_vincular/lead_desvincular, por isso fica fora de leadToDb */
+    grupoId: r.grupo_id || null,
+    ultimoContatoEm: r.ultimo_contato_em ? new Date(r.ultimo_contato_em).getTime() : null,   /* só muda por lead_registrar_contato (clique no WhatsApp); fora de leadToDb */   /* leads vinculados (casal/família): mesmo grupo_id; só muda pelas funções lead_vincular/lead_desvincular, por isso fica fora de leadToDb */
   };
 }
 function leadToDb(l) {
@@ -1899,15 +1901,42 @@ async function saveLeads(only) {
   }
   return true;
 }
-/* primeiro contato: clicar no WhatsApp do lead tira ele da fila do rodízio
-   (o link abre normalmente; a marcação é só um aviso ao banco) */
+/* clique no botão do WhatsApp de um lead (qualquer tela): tira o lead da fila do rodízio e registra o contato:
+   data/hora do último contato (mostrada no card do pipeline) + evento na linha do tempo do lead ("Primeiro contato" se o
+   lead ainda era Novo; depois disso, "Follow-up realizado"). Roda na fase de CAPTURA, antes dos outros tratadores do
+   clique, para ler o status do lead antes de ele virar "Em contato". (o link abre normalmente; o registro é só um aviso ao banco) */
+function lastContactHtml(lead, deal) {
+  if (!lead || !lead.ultimoContatoEm) return "";
+  const d = new Date(lead.ultimoContatoEm);
+  const days = Math.floor((Date.now() - lead.ultimoContatoEm) / 86400000);
+  const stage = deal ? STAGES.find(x => x.id === deal.stage) : null;
+  const open = !(stage && (stage.isWon || stage.isLost));
+  const cls = open && days >= 7 ? "lc-old" : open && days >= 3 ? "lc-mid" : "";
+  const when = `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+  const ago = days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`;
+  return `<span class="${cls}" title="Último contato pelo WhatsApp: ${d.toLocaleString("pt-BR")}">📞 Último contato: ${when} <em>(${ago})</em></span>`;
+}
+function paintLastContact(leadId) {
+  const lead = leads.find(l => l.id === leadId);
+  if (!lead) return;
+  const deal = deals.find(d => d.leadId === leadId);
+  document.querySelectorAll(`[data-lc-lead="${leadId}"]`).forEach(el => { el.innerHTML = lastContactHtml(lead, deal); });
+}
 document.addEventListener("click", e => {
-  const a = e.target.closest("a.wpp-btn[data-wa-lead]");
+  const a = e.target.closest("a[data-wa-lead]");
   if (!a) return;
-  supabase.rpc("rodizio_marcar_contato", { p_lead_id: a.dataset.waLead }).then(r => {
+  const leadId = a.dataset.waLead;
+  const lead = leads.find(l => l.id === leadId);
+  supabase.rpc("rodizio_marcar_contato", { p_lead_id: leadId }).then(r => {
     if (r.error) console.error("Erro ao marcar primeiro contato no rodízio:", r.error);
   });
-});
+  supabase.rpc("lead_registrar_contato", { p_lead: leadId, p_primeiro: lead ? lead.status === "Novo" : null }).then(r => {
+    if (r.error) { if (r.error.code !== "VIEW_AS") console.error("Erro ao registrar o contato:", r.error); return; }
+    if (lead && r.data) { lead.ultimoContatoEm = new Date(r.data).getTime(); paintLastContact(leadId); }
+  });
+  /* Agenda: o botão só abria a conversa; agora também move o lead de "Novo" para "Contato Feito", como nas outras telas */
+  if (a.dataset.waAdv) advanceLeadPipelineStage(leadId);
+}, true);
 
 /* ---- rodízio automático de leads (fila de consultores + prazo pro
    primeiro contato) — a atribuição/reatribuição em si acontece no banco
@@ -11813,8 +11842,8 @@ function agendaUpdateLeadWpp() {
   }
   a.innerHTML = WPP_ICON_SVG;
   a.classList.toggle("disabled", !digits);
-  if (digits) { a.href = buildWhatsAppLink(digits, lead); a.title = t("common.openWhatsapp"); }
-  else { a.removeAttribute("href"); a.title = lead ? t("lead.noWhatsappConfigured") : "Escolha um lead com telefone para abrir o WhatsApp"; }
+  if (digits) { a.href = buildWhatsAppLink(digits, lead); a.title = t("common.openWhatsapp"); a.dataset.waLead = lead.id; a.dataset.waAdv = "1"; }
+  else { a.removeAttribute("href"); delete a.dataset.waLead; delete a.dataset.waAdv; a.title = lead ? t("lead.noWhatsappConfigured") : "Escolha um lead com telefone para abrir o WhatsApp"; }
   /* e-mail e WhatsApp do lead escolhido, à vista de quem abre o compromisso */
   const contact = document.getElementById("agenda-lead-contact");
   const phoneText = digits ? `+${digits}` : String((lead && lead.phone) || "").trim();
@@ -11822,7 +11851,7 @@ function agendaUpdateLeadWpp() {
   contact.style.display = lead ? "" : "none";
   contact.innerHTML = !lead ? "" : `
     <div><span>E-mail</span>${email ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>` : "<em>não informado</em>"}</div>
-    <div><span>WhatsApp</span>${digits ? `<a href="${buildWhatsAppLink(digits, lead)}" target="_blank" rel="noopener">${escapeHtml(phoneText)}</a>` : phoneText ? escapeHtml(phoneText) : "<em>não informado</em>"}</div>`;
+    <div><span>WhatsApp</span>${digits ? `<a href="${buildWhatsAppLink(digits, lead)}" target="_blank" rel="noopener" data-wa-lead="${lead.id}" data-wa-adv="1">${escapeHtml(phoneText)}</a>` : phoneText ? escapeHtml(phoneText) : "<em>não informado</em>"}</div>`;
 }
 function agendaSetLead(leadId) {
   const lead = leadId ? leads.find(l => l.id === leadId) : null;
