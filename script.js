@@ -1912,9 +1912,8 @@ function lastContactHtml(lead, deal) {
   const stage = deal ? STAGES.find(x => x.id === deal.stage) : null;
   const open = !(stage && (stage.isWon || stage.isLost));
   const cls = open && days >= 7 ? "lc-old" : open && days >= 3 ? "lc-mid" : "";
-  const when = `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
-  const ago = days <= 0 ? "hoje" : days === 1 ? "ontem" : `há ${days} dias`;
-  return `<span class="${cls}" title="Último contato pelo WhatsApp: ${d.toLocaleString("pt-BR")}">📞 Último contato: ${when} <em>(${ago})</em></span>`;
+  const texto = days <= 0 ? "Contato hoje" : days === 1 ? "1 dia sem contato" : `${days} dias sem contato`;
+  return `<span class="${cls}" title="Último contato pelo WhatsApp: ${d.toLocaleString("pt-BR")}">📞 ${texto}</span>`;
 }
 function paintLastContact(leadId) {
   const lead = leads.find(l => l.id === leadId);
