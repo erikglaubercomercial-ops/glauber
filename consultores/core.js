@@ -115,17 +115,19 @@
     return "https://wa.me/" + v + (text ? "?text=" + encodeURIComponent(text) : "");
   }
   /* primeira mensagem pré-programada do botão WhatsApp (wa_settings.primeira_mensagem; o ADM edita no CRM).
-     {nome} = primeiro nome do lead. null/undefined = texto padrão; texto vazio = abre o WhatsApp sem mensagem. */
-  var FIRST_MESSAGE_DEFAULT = "Olá {nome}, tudo bem? Aqui é da Peregrinos Intercâmbio! Vi que você pediu informações sobre intercâmbio e fiquei feliz em poder te ajudar. Posso te fazer algumas perguntas rápidas para entender o seu objetivo?";
-  function leadFirstName(lead) {
-    var raw = str(lead && lead.name).trim().split(/\s+/)[0] || "";
+     {nome} = primeiro nome do lead; {consultor} = de quem envia. null/undefined = texto padrão; texto vazio = abre o WhatsApp sem mensagem. */
+  var FIRST_MESSAGE_DEFAULT = "Olá {nome}, tudo bem? Meu nome é {consultor}, da Peregrinos Intercâmbio! Vi que você pediu informações sobre intercâmbio e fiquei feliz em poder te ajudar. Posso te fazer algumas perguntas rápidas para entender o seu objetivo?";
+  function firstNameOf(full) {
+    var raw = str(full).trim().split(/\s+/)[0] || "";
     var clean = raw.replace(/[^\p{L}'’-]/gu, "");
     return clean ? clean.charAt(0).toLocaleUpperCase("pt-BR") + clean.slice(1).toLocaleLowerCase("pt-BR") : "";
   }
-  function firstMessage(lead, template) {
+  function leadFirstName(lead) { return firstNameOf(lead && lead.name); }
+  /* {consultor} = primeiro nome de quem envia (nome cadastrado em Usuários) */
+  function firstMessage(lead, template, consultorName) {
     var tpl = str(template == null ? FIRST_MESSAGE_DEFAULT : template).trim();
     if (!tpl) return "";
-    return tpl.replace(/\{nome\}/gi, leadFirstName(lead)).replace(/[ \t]+([,.!?;:])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+    return tpl.replace(/\{nome\}/gi, leadFirstName(lead)).replace(/\{consultor\}/gi, firstNameOf(consultorName)).replace(/[ \t]+([,.!?;:])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
   }
   function telLink(d) { var v = validDigits(d); return v ? "tel:+" + v : ""; }
 

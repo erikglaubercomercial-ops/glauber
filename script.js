@@ -1982,25 +1982,28 @@ const leadsTbody = document.getElementById("leads-tbody");
 const leadsEmpty = document.getElementById("leads-empty");
 
 /* primeira mensagem pré-programada (wa_settings.primeira_mensagem): ao clicar no botão de WhatsApp de um lead,
-   o WhatsApp abre com o texto já no campo de escrita. {nome} = primeiro nome do lead.
+   o WhatsApp abre com o texto já no campo de escrita. {nome} = primeiro nome do lead; {consultor} = primeiro nome de quem clica.
    O texto vem do banco (ADM edita em Leads › Mensagem inicial); vazio = abre sem mensagem. */
-const WA_FIRST_MESSAGE_DEFAULT = "Olá {nome}, tudo bem? Aqui é da Peregrinos Intercâmbio! Vi que você pediu informações sobre intercâmbio e fiquei feliz em poder te ajudar. Posso te fazer algumas perguntas rápidas para entender o seu objetivo?";
+const WA_FIRST_MESSAGE_DEFAULT = "Olá {nome}, tudo bem? Meu nome é {consultor}, da Peregrinos Intercâmbio! Vi que você pediu informações sobre intercâmbio e fiquei feliz em poder te ajudar. Posso te fazer algumas perguntas rápidas para entender o seu objetivo?";
 let waFirstMessage = WA_FIRST_MESSAGE_DEFAULT;
 async function loadWaFirstMessage() {
   const { data, error } = await supabase.from("wa_settings").select("primeira_mensagem").eq("id", 1).maybeSingle();
   if (!error && data && typeof data.primeira_mensagem === "string") waFirstMessage = data.primeira_mensagem;
 }
-function leadFirstName(lead) {
-  const raw = String((lead && lead.name) || "").trim().split(/\s+/)[0] || "";
+function firstNameOf(full) {
+  const raw = String(full || "").trim().split(/\s+/)[0] || "";
   const clean = raw.replace(/[^\p{L}'’-]/gu, "");
   if (!clean) return "";
   return clean.charAt(0).toLocaleUpperCase("pt-BR") + clean.slice(1).toLocaleLowerCase("pt-BR");
 }
-function buildWaFirstMessage(lead, template = waFirstMessage) {
+function leadFirstName(lead) { return firstNameOf(lead && lead.name); }
+/* {consultor} = primeiro nome de quem está clicando (o nome cadastrado em Usuários) */
+function buildWaFirstMessage(lead, template = waFirstMessage, consultorName = session && session.name) {
   const tpl = String(template || "").trim();
   if (!tpl) return "";
   return tpl
     .replace(/\{nome\}/gi, leadFirstName(lead))
+    .replace(/\{consultor\}/gi, firstNameOf(consultorName))
     .replace(/[ \t]+([,.!?;:])/g, "$1")   /* sem nome utilizável: "Olá , tudo bem?" vira "Olá, tudo bem?" */
     .replace(/[ \t]{2,}/g, " ")
     .trim();
@@ -3727,7 +3730,7 @@ document.getElementById("rotation-btn-save").addEventListener("click", async () 
 const wafmBackdrop = document.getElementById("wafm-modal-backdrop");
 const wafmText = document.getElementById("wafm-field-text");
 function wafmRenderPreview() {
-  const txt = buildWaFirstMessage({ name: "Maria Souza" }, wafmText.value);
+  const txt = buildWaFirstMessage({ name: "Maria Souza" }, wafmText.value, session && session.name);
   document.getElementById("wafm-preview").textContent = txt || "(em branco: o WhatsApp abre sem mensagem)";
 }
 function openWaFirstMessageModal() {

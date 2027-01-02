@@ -92,6 +92,10 @@ t("primeira mensagem do WhatsApp: {nome} vira o primeiro nome do lead, sem deixa
   assert.ok(C.firstMessage({ name: "Ana" }, null).startsWith("Olá Ana, tudo bem?"), "sem configuração, vale o texto padrão");
   assert.strictEqual(C.waLink("5511900000001", C.firstMessage({ name: "Ana" }, "Oi {nome}!")), "https://wa.me/5511900000001?text=Oi%20Ana!");
   assert.strictEqual(C.waLink("5511900000001", C.firstMessage({ name: "Ana" }, "")), "https://wa.me/5511900000001");
+  assert.strictEqual(C.firstMessage({ name: "Ana" }, "Oi {nome}, sou {consultor}!", "Anderson Enande"), "Oi Ana, sou Anderson!", "{consultor} = primeiro nome de quem envia");
+  assert.strictEqual(C.firstMessage({ name: "Ana" }, "Oi {nome}, sou {consultor}!", "  isabella PEPELESTINGI "), "Oi Ana, sou Isabella!");
+  assert.strictEqual(C.firstMessage({ name: "Ana" }, "Oi {nome}, sou {consultor} da Peregrinos.", null), "Oi Ana, sou da Peregrinos.", "sem nome do consultor: some sem sobra");
+  assert.ok(C.firstMessage({ name: "Ana" }, null, "Caio").includes("Meu nome é Caio, da Peregrinos"), "texto padrão usa o consultor");
 });
 t("janela de 24 h: aberta até 24 h depois da última mensagem do cliente, fechada depois", () => {
   const agora = Date.parse("2026-12-11T15:00:00Z");

@@ -1361,7 +1361,7 @@
   }
   function renderLeadSheet(d) {
     var lead = d.lead, body = clear($("sheetBody")), top = 0, st = d.deal && S.stages[d.deal.stage], stage = st ? st.label : (lead.status || "");
-    var digits = C.leadDigits(lead), wa = C.waLink(digits, C.firstMessage(lead, S.firstMsg)), tel = C.telLink(digits), conv = null;
+    var digits = C.leadDigits(lead), wa = C.waLink(digits, C.firstMessage(lead, S.firstMsg, S.me && S.me.name)), tel = C.telLink(digits), conv = null;
     S.convs.forEach(function (c) { if (c.lead_id === lead.id) conv = c; });
     var owner = lead.consultor_id;
     setSheetText(lead.name, "");
