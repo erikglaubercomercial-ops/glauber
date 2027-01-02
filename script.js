@@ -1130,8 +1130,9 @@ function renderBoard() {
   const statusEl = document.getElementById("pipeline-search-status");
   statusEl.style.display = pipelineSearchQuery ? "" : "none";
   statusEl.textContent = pipelineSearchQuery ? `${filteredDeals.length} ${t("pipeline.searchFound")}` : "";
+  const leadById = new Map(leads.map(l => [l.id, l]));
   STAGES.forEach(stage => {
-    const stageDeals = filteredDeals.filter(d => d.stage === stage.id);
+    const stageDeals = groupAdjacent(filteredDeals.filter(d => d.stage === stage.id), d => (leadById.get(d.leadId) || {}).grupoId);
 
     const column = document.createElement("div");
     column.className = "column";
@@ -1182,6 +1183,7 @@ function renderCard(deal) {
   const waDigits = lead ? leadWhatsAppDigits(lead) : null;
   const phoneText = lead ? (lead.phone || "") : (deal.contact || "");
   const emailText = lead ? (lead.email || "") : ((deal.info || "").includes("@") ? deal.info : "");
+  if (lead && lead.grupoId) { card.classList.add("grp-card"); card.setAttribute("style", grupoStyle(lead.grupoId)); card.style.setProperty("--stage-color", stageColor(deal.stage)); }
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const followUpOverdue = !!(deal.followUpAt && deal.followUpAt <= todayIso);
@@ -1190,6 +1192,7 @@ function renderCard(deal) {
 
   card.innerHTML = `
     <div class="card-name${deal.leadId ? " cell-name-link" : ""}" ${deal.leadId ? 'data-act="ficha"' : ""}>${escapeHtml(deal.name)}</div>
+    ${lead && lead.grupoId ? `<div class="card-grp">${leadGroupChip(lead)}</div>` : ""}
     <div class="card-meta">${new Date(deal.createdAt).toLocaleDateString("pt-BR")}</div>
     ${phoneText ? `
       <div class="card-contact-row">
@@ -1816,6 +1819,7 @@ function leadFromDb(r) {
     rotationDeadline: r.rotation_deadline ? new Date(r.rotation_deadline).getTime() : null,
     rotationReassignCount: r.rotation_reassign_count || 0,
     referredByLeadId: r.referred_by_lead_id || null,
+    grupoId: r.grupo_id || null,   /* leads vinculados (casal/família): mesmo grupo_id; só muda pelas funções lead_vincular/lead_desvincular, por isso fica fora de leadToDb */
   };
 }
 function leadToDb(l) {
@@ -1831,6 +1835,46 @@ function leadToDb(l) {
     rotation_reassign_count: l.rotationReassignCount || 0,
     referred_by_lead_id: l.referredByLeadId || null,
   };
+}
+
+/* ============================================================
+   LEADS VINCULADOS (casal, família, amigos): mesmo grupo_id = aparecem juntos e na mesma cor
+   ============================================================ */
+const GRUPO_HUES = [210, 335, 145, 28, 270, 2, 178, 52, 300, 238];
+function grupoHue(gid) {
+  let h = 0;
+  for (const c of String(gid)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return GRUPO_HUES[h % GRUPO_HUES.length];
+}
+function grupoStyle(gid) {
+  const h = grupoHue(gid);
+  return `--grp-fg:hsl(${h} 62% 42%);--grp-bg:hsl(${h} 70% 50% / .14);`;
+}
+function leadGroupMates(lead) {
+  return lead && lead.grupoId ? leads.filter(l => l.grupoId === lead.grupoId && l.id !== lead.id) : [];
+}
+/* mantém a ordem da lista, mas puxa os membros de um grupo para ficarem colados no primeiro que aparece */
+function groupAdjacent(list, gidOf) {
+  const byGroup = new Map();
+  list.forEach(x => { const g = gidOf(x); if (g) { if (!byGroup.has(g)) byGroup.set(g, []); byGroup.get(g).push(x); } });
+  if (!byGroup.size) return list;
+  const out = [], placed = new Set();
+  list.forEach(x => {
+    const g = gidOf(x);
+    if (!g) { out.push(x); return; }
+    if (placed.has(g)) return;
+    placed.add(g);
+    byGroup.get(g).forEach(y => out.push(y));
+  });
+  return out;
+}
+function leadGroupChip(lead) {
+  if (!lead || !lead.grupoId) return "";
+  const mates = leadGroupMates(lead);
+  const first = m => firstNameOf(m.name) || m.name;
+  const label = mates.length ? mates.map(first).join(", ") : "vinculado";
+  const title = mates.length ? `Vinculado com: ${mates.map(m => m.name).join(", ")}` : "Vinculado a outro lead";
+  return `<span class="grp-chip" style="${grupoStyle(lead.grupoId)}" title="${escapeHtml(title)}">🔗 ${escapeHtml(label)}</span>`;
 }
 
 async function loadLeads() {
@@ -2289,9 +2333,10 @@ function renderLeads() {
   leadsTbody.innerHTML = "";
   leadsEmpty.style.display = filtered.length === 0 ? "block" : "none";
 
-  filtered.slice().sort((a, b) => b.createdAt - a.createdAt).forEach(lead => {
+  groupAdjacent(filtered.slice().sort((a, b) => b.createdAt - a.createdAt), l => l.grupoId).forEach(lead => {
     const tr = document.createElement("tr");
     if (lead.active === false) tr.className = "row-inactive";
+    if (lead.grupoId) { tr.classList.add("grp-row"); tr.setAttribute("style", grupoStyle(lead.grupoId)); }
     const waDigits = leadWhatsAppDigits(lead);
     const consultant = users.find(u => u.id === lead.consultorId);
     const linkedDeal = deals.find(d => d.leadId === lead.id);
@@ -2304,6 +2349,7 @@ function renderLeads() {
           <span>${escapeHtml(lead.name)}</span>
           <button type="button" class="cell-copy-btn" data-copy="${escapeHtml(lead.name)}" title="${t("lead.copyName")}">${CELL_COPY_ICON_SVG}</button>
           ${lead.active === false ? '<span class="badge badge-neutral">Inativo</span>' : ""}
+          ${leadGroupChip(lead)}
         </span>
         <div class="cell-meta-row">
           <span class="badge ${LEAD_STATUS_BADGE[lead.status] || "badge-neutral"}">${escapeHtml(statusLabel(lead.status))}</span>
@@ -2587,6 +2633,7 @@ function toggleRowMenu(lead, triggerEl) {
   menu.innerHTML = `
     <button type="button" class="row-menu-item" data-action="edit">Editar lead</button>
     ${canDirectLeads() ? '<button type="button" class="row-menu-item" data-action="assign">Atribuir consultor</button>' : ""}
+    ${canLinkLeads() ? `<button type="button" class="row-menu-item" data-action="link">${lead.grupoId ? "Leads vinculados…" : "Vincular a outro lead…"}</button>` : ""}
     <button type="button" class="row-menu-item" data-action="status">Mudar status</button>
     <button type="button" class="row-menu-item" data-action="temperature">Mudar temperatura</button>
     <button type="button" class="row-menu-item" data-action="category">Mudar categoria</button>
@@ -2608,6 +2655,10 @@ function toggleRowMenu(lead, triggerEl) {
   menu.querySelector('[data-action="assign"]')?.addEventListener("click", () => {
     closeRowMenu();
     openAssignModal([lead.id]);
+  });
+  menu.querySelector('[data-action="link"]')?.addEventListener("click", () => {
+    closeRowMenu();
+    openLinkLeadsModal(lead.id);
   });
   menu.querySelector('[data-action="status"]').addEventListener("click", () => {
     closeRowMenu();
@@ -2884,7 +2935,7 @@ document.getElementById("stuck-btn-voltar").addEventListener("click", closeStuck
 
 function renderStuckDetailTable() {
   const group = getStuckGroups().find(g => (g.consultorId || null) === stuckDetailConsultorId);
-  const list = group ? group.leads.slice().sort((a, b) => leadStuckDays(b) - leadStuckDays(a)) : [];
+  const list = group ? groupAdjacent(group.leads.slice().sort((a, b) => leadStuckDays(b) - leadStuckDays(a)), l => l.grupoId) : [];
   const fallbackConsultor = users.find(u => u.id === stuckDetailConsultorId);
   const consultorName = group ? group.consultorName : (fallbackConsultor ? fallbackConsultor.name : "Sem consultor");
 
@@ -2895,9 +2946,9 @@ function renderStuckDetailTable() {
   tbody.innerHTML = list.map(l => {
     const days = leadStuckDays(l);
     return `
-      <tr>
+      <tr ${l.grupoId ? `class="grp-row" style="${grupoStyle(l.grupoId)}"` : ""}>
         <td class="cell-check"><input type="checkbox" class="stuck-row-checkbox" data-id="${l.id}" ${selectedStuckLeadIds.has(l.id) ? "checked" : ""}></td>
-        <td class="cell-primary">${leadLink(l.id, l.name)}</td>
+        <td class="cell-primary">${leadLink(l.id, l.name)} ${leadGroupChip(l)}</td>
         <td class="cell-muted">${escapeHtml(l.email || l.phone || "—")}</td>
         <td class="cell-muted">${escapeHtml(originText(l) || "—")}</td>
         <td><span class="badge ${TEMPERATURE_BADGE[l.temperature] || "badge-neutral"}">${escapeHtml(statusLabel(l.temperature) || "—")}</span></td>
@@ -3725,6 +3776,93 @@ document.getElementById("rotation-btn-save").addEventListener("click", async () 
   if (!ok) { alert(t("leads.rotationSaveError")); return; }
   closeRotationModal();
 });
+
+/* ---- vincular leads (casal/família): modal aberto pelo menu ⋮ do lead e pela ficha ---- */
+function canLinkLeads() { return !!session && session.role !== "Influencer" && canAccessView("leads"); }
+const lkBackdrop = document.getElementById("lk-modal-backdrop");
+let lkLeadId = null;
+function lkRefreshScreens() {
+  renderLeads();
+  renderBoard();
+  if (document.getElementById("subview-stuck-detalhe").classList.contains("active")) renderStuckDetailTable();
+  const fb = document.getElementById("ficha-backdrop");
+  if (fb && fb.classList.contains("open") && typeof fichaLoad === "function") { fichaJson = ""; fichaLoad(); }
+}
+function lkRender() {
+  const lead = leads.find(l => l.id === lkLeadId);
+  if (!lead) return;
+  document.getElementById("lk-lead-name").textContent = lead.name;
+  const mates = leadGroupMates(lead);
+  const box = document.getElementById("lk-current");
+  box.innerHTML = mates.length
+    ? `<div class="lk-mates">${mates.map(m => `<span class="grp-chip" style="${grupoStyle(lead.grupoId)}">🔗 ${escapeHtml(m.name)}</span>`).join("")}</div>
+       <button type="button" class="btn btn-ghost btn-sm" id="lk-btn-unlink">Desvincular ${escapeHtml(firstNameOf(lead.name) || lead.name)}</button>`
+    : `<span class="muted-note">Este lead ainda não está vinculado a ninguém.</span>`;
+  const un = document.getElementById("lk-btn-unlink");
+  if (un) un.addEventListener("click", lkUnlink);
+  lkRenderResults();
+}
+function lkRenderResults() {
+  const lead = leads.find(l => l.id === lkLeadId);
+  const q = document.getElementById("lk-search").value.trim();
+  const box = document.getElementById("lk-results");
+  if (!lead || !q) { box.innerHTML = ""; return; }
+  const matches = leads.filter(l => l.id !== lead.id && l.active !== false && !(lead.grupoId && l.grupoId === lead.grupoId) && leadMatchesSearch(l, q)).slice(0, 8);
+  box.innerHTML = matches.length ? matches.map(l => `
+    <button type="button" class="lk-result" data-id="${l.id}">
+      <span>${escapeHtml(l.name)}${l.grupoId ? ` <span class="muted-note">(já tem vinculados: todos entram juntos)</span>` : ""}</span>
+      <span class="sub">${escapeHtml([l.email, l.phone].filter(Boolean).join(" · ") || "sem contato")}</span>
+    </button>`).join("") : `<div class="muted-note">Nenhum lead encontrado.</div>`;
+}
+function openLinkLeadsModal(leadId) {
+  if (!leads.some(l => l.id === leadId)) return;
+  lkLeadId = leadId;
+  document.getElementById("lk-search").value = "";
+  lkRender();
+  lkBackdrop.classList.add("open");
+  document.getElementById("lk-search").focus();
+}
+window.openLinkLeadsModal = openLinkLeadsModal;
+function closeLinkLeadsModal() { lkBackdrop.classList.remove("open"); lkLeadId = null; }
+document.getElementById("lk-modal-close").addEventListener("click", closeLinkLeadsModal);
+document.getElementById("lk-btn-done").addEventListener("click", closeLinkLeadsModal);
+lkBackdrop.addEventListener("click", e => { if (e.target === lkBackdrop) closeLinkLeadsModal(); });
+document.getElementById("lk-search").addEventListener("input", lkRenderResults);
+document.getElementById("lk-results").addEventListener("click", async e => {
+  const btn = e.target.closest(".lk-result");
+  if (!btn || !lkLeadId) return;
+  const lead = leads.find(l => l.id === lkLeadId), other = leads.find(l => l.id === btn.dataset.id);
+  if (!lead || !other) return;
+  btn.disabled = true;
+  const { data, error } = await supabase.rpc("lead_vincular", { p_lead: lead.id, p_outro: other.id });
+  if (error || !data) {
+    console.error("Erro ao vincular leads:", error);
+    if (!error || error.code !== "VIEW_AS") alert(`Não foi possível vincular.\n\n${(error && error.message) || ""}`);
+    btn.disabled = false;
+    return;
+  }
+  const olds = new Set([lead.grupoId, other.grupoId].filter(Boolean));
+  leads.forEach(l => { if (l.id === lead.id || l.id === other.id || (l.grupoId && olds.has(l.grupoId))) l.grupoId = data; });
+  document.getElementById("lk-search").value = "";
+  lkRender();
+  lkRefreshScreens();
+});
+async function lkUnlink() {
+  const lead = leads.find(l => l.id === lkLeadId);
+  if (!lead || !lead.grupoId) return;
+  const { error } = await supabase.rpc("lead_desvincular", { p_lead: lead.id });
+  if (error) {
+    console.error("Erro ao desvincular lead:", error);
+    if (error.code !== "VIEW_AS") alert(`Não foi possível desvincular.\n\n${error.message || ""}`);
+    return;
+  }
+  const old = lead.grupoId;
+  lead.grupoId = null;
+  const rest = leads.filter(l => l.grupoId === old);
+  if (rest.length === 1) rest[0].grupoId = null;   /* grupo de um só não existe (o banco faz o mesmo) */
+  lkRender();
+  lkRefreshScreens();
+}
 
 /* ---- mensagem inicial do WhatsApp (só o ADM edita; ver buildWaFirstMessage) ---- */
 const wafmBackdrop = document.getElementById("wafm-modal-backdrop");

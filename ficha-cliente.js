@@ -285,8 +285,21 @@ function fxRenderHero(d) {
       </div>
     </div>
     <div class="fx-badges">${badges.join("")}</div>
+    ${fxGroupLine(lead)}
     ${kpis.length ? `<div class="prod-kpis">${kpis.join("")}</div>` : ""}`;
   $fx("ficha-close").addEventListener("click", closeFicha);
+  $fx("ficha-hero").querySelectorAll("[data-fx-open]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openFicha(a.dataset.fxOpen); }));
+  $fx("ficha-hero").querySelectorAll("[data-fx-link]").forEach(b => b.addEventListener("click", () => openLinkLeadsModal(b.dataset.fxLink)));
+}
+
+/* leads vinculados (casal/família): chips dos vinculados (abrem a ficha deles) + botão para vincular/desvincular */
+function fxGroupLine(lead) {
+  const L = (typeof leads !== "undefined" ? leads : []).find(x => x.id === lead.id);
+  if (!L) return "";
+  const mates = leadGroupMates(L);
+  const chips = mates.map(m => `<a href="#" class="grp-chip" data-fx-open="${m.id}" style="${grupoStyle(L.grupoId)}" title="Abrir a ficha de ${fxEsc(m.name)}">🔗 ${fxEsc(m.name)}</a>`).join("");
+  const btn = canLinkLeads() ? `<button type="button" class="btn btn-ghost btn-sm" data-fx-link="${L.id}">${mates.length ? "Editar vínculos" : "🔗 Vincular a outro lead"}</button>` : "";
+  return chips || btn ? `<div class="fx-grp">${chips}${btn}</div>` : "";
 }
 
 function fxRenderJourney(d) {

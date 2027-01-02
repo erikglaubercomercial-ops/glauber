@@ -2180,6 +2180,28 @@
   </div>
 
   <!-- MODAL: PRIMEIRA MENSAGEM DO WHATSAPP -->
+  <!-- MODAL: VINCULAR LEADS (casal, família) -->
+  <div class="modal-backdrop" id="lk-modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Leads vinculados</h2>
+        <button class="btn-icon" id="lk-modal-close" type="button">&times;</button>
+      </div>
+      <div class="sources-body">
+        <p class="muted-note">Lead: <strong id="lk-lead-name"></strong>. Leads vinculados (casal, família, amigos) ganham a mesma cor e aparecem sempre juntos na lista de leads, no pipeline e nos leads parados, mesmo que a ordem alfabética não seja a mesma.</p>
+        <div id="lk-current"></div>
+        <label style="display:flex; flex-direction:column; gap:6px;">
+          <span>Vincular a outro lead (busque por nome, e-mail ou telefone)</span>
+          <input type="text" id="lk-search" placeholder="Ex: Bruna" autocomplete="off">
+        </label>
+        <div id="lk-results" class="lk-results"></div>
+        <div class="modal-actions"><div class="spacer"></div>
+          <button type="button" class="btn btn-primary" id="lk-btn-done">Fechar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="wafm-modal-backdrop">
     <div class="modal">
       <div class="modal-header">
@@ -3479,10 +3501,10 @@
   <script src="comparativo.js?v=1796260000"></script>
   <script src="contrato-modelo.js?v=1796100600"></script>
   <script src="filtro-mes.js?v=1795950008"></script>
-  <script src="script.js?v=1798820000"></script>
+  <script src="script.js?v=1798900000"></script>
   <script src="tabelas-rolagem.js?v=1797100000"></script>
   <script src="contratos-proposta.js?v=1797621008"></script>
-  <script src="ficha-cliente.js?v=1798660000"></script>
+  <script src="ficha-cliente.js?v=1798900000"></script>
   <script src="agenda-reunioes.js?v=1794442137"></script>
   <script src="agendamento-online.js?v=1794442137"></script>
   <script src="videos-area-aluno.js?v=1795872472"></script>
